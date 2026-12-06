@@ -226,8 +226,16 @@ def main():
     demo = "--demo" in sys.argv
     raw, failed = (demo_data(), []) if demo else collect()
     meta = pd.DataFrame([vars(i) for i in ALL]).set_index("key").loc[raw.columns]
-    markets = {m: build_market(m, raw, meta) for m in ["US", "KR"] if (meta["market"] == m).any()
-               and raw[[k for k in meta.index if meta.at[k, "market"] == m]].notna().any().any()}
+    # 프리미엄 지표가 하나도 없는 시장은 신호를 낼 수 없으므로 건너뛴다
+    markets = {}
+    for m in ["US", "KR"]:
+        prem = [k for k in meta.index if meta.at[k, "market"] == m and meta.at[k, "role"] == "premium"]
+        if prem and raw[prem].notna().any().any():
+            markets[m] = build_market(m, raw, meta)
+        else:
+            failed.append(f"{m}: 프리미엄 지표가 없어 신호 계산 생략")
+    if not markets:
+        sys.exit("수집된 지표가 없습니다: " + " / ".join(failed))
 
     DOCS.mkdir(exist_ok=True)
     OUT.mkdir(exist_ok=True)
