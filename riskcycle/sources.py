@@ -92,7 +92,7 @@ def _ecos_raw(table: str, freq: str, item: str) -> pd.Series:
     rows = js["StatisticSearch"]["row"]
     t = [r["TIME"] for r in rows]
     if freq == "Q":
-        idx = pd.PeriodIndex([x.replace("Q", "-Q") for x in t], freq="Q").to_timestamp(how="end")
+        idx = pd.PeriodIndex([x.replace("Q", "-Q") for x in t], freq="Q").to_timestamp(how="end").normalize()
     else:
         idx = pd.to_datetime(t, format=fmt)
     v = pd.to_numeric(pd.Series([r["DATA_VALUE"] for r in rows]), errors="coerce").values
@@ -122,7 +122,7 @@ def kr_unemp_chg():
 # ---------------------------------------------------------------- BIS
 def bis_credit(cty):
     df = pd.read_csv(io.StringIO(_get(BIS.format(cty=cty), f"bis_tc_{cty}.csv")))
-    idx = pd.PeriodIndex(df["TIME_PERIOD"], freq="Q").to_timestamp(how="end")
+    idx = pd.PeriodIndex(df["TIME_PERIOD"], freq="Q").to_timestamp(how="end").normalize()
     return monthly(pd.Series(df["OBS_VALUE"].astype(float).values, index=idx).sort_index())
 
 

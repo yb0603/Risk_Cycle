@@ -141,7 +141,7 @@ def build_market(m: str, raw: pd.DataFrame, inds: list[Indicator]) -> dict:
     return res
 
 
-def marks_check(pct: pd.Series) -> list[dict]:
+def marks_check(pct: pd.Series, parts: dict | None = None) -> list[dict]:
     out = []
     for d, label, side in MARKS_CALLS:
         t = pd.Timestamp(d) + pd.offsets.MonthEnd(0)
@@ -155,7 +155,9 @@ def marks_check(pct: pd.Series) -> list[dict]:
         else:
             verdict = "불일치"
         out.append({"date": d, "call": label, "expected": "탐욕(수비)" if side == "hot" else "공포(공격)",
-                    "pct": None if pd.isna(v) else round(float(v)), "stage": stage_of(v)[0], "verdict": verdict})
+                    "pct": None if pd.isna(v) else round(float(v)), "stage": stage_of(v)[0], "verdict": verdict,
+                    "parts": {k: (None if pd.isna(x.get(t, np.nan)) else round(float(x.get(t))))
+                              for k, x in (parts or {}).items()}})
     return out
 
 

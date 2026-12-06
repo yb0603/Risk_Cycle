@@ -107,9 +107,10 @@ RC.start("common.json", (m, d) => {
   const mc = document.getElementById("marksCard");
   mc.hidden = !x.marks?.length;
   if (x.marks?.length) document.getElementById("marks").innerHTML =
-    `<tr><th>시점</th><th>막스의 판단</th><th class="hide-m">기대</th><th class="num">진자</th><th>결과</th></tr>` +
+    `<tr><th>시점</th><th>막스의 판단</th><th class="hide-m">기대</th><th class="num">진자</th><th class="num hide-m">크레딧 전용</th><th class="num hide-m">공통</th><th>결과</th></tr>` +
     x.marks.map(r => `<tr><td>${r.date}</td><td>${r.call}</td><td class="hide-m">${r.expected}</td>
       <td class="num">${r.pct == null ? "–" : RC.fmt(r.pct)}<div class="small">${r.stage || ""}</div></td>
+      <td class="num hide-m">${RC.fmt(r.parts?.credit)}</td><td class="num hide-m">${RC.fmt(r.parts?.common)}</td>
       <td><span class="pill">${r.verdict}</span></td></tr>`).join("");
 
   document.getElementById("fwdName").textContent =

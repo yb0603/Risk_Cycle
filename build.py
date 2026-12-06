@@ -29,7 +29,8 @@ def collect():
             last[ind.key] = f"{s.dropna().index[-1]:%Y-%m}"
         except Exception as e:  # 한 지표 실패로 전체를 멈추지 않는다
             failed.append(f"{ind.market} {ind.name}: {redact(str(e))}")
-    df = pd.DataFrame(raw).sort_index().loc[START:]
+    # 미래 날짜(전망치 등)가 섞이지 않도록 이번 달까지만 사용
+    df = pd.DataFrame(raw).sort_index().loc[START:pd.Timestamp.today() + pd.offsets.MonthEnd(0)]
     return df.ffill(limit=6), failed, last
 
 
@@ -96,7 +97,7 @@ def main():
                        "equity_own": r(res["equity"]["own"]) if "equity" in res else []},
             "common_blocks": {BLOCKS["common"][b]: last_val(cm["blocks"][b])[0] for b in cm["blocks"]} if cm else {},
             "indicators": indicator_rows(raw, res["temps"], m, "common", last),
-            "marks": engine.marks_check(pend["pct"]) if m == "US" else [],
+            "marks": engine.marks_check(pend["pct"], {g: res[g]["own"] for g in pend["parts"]}) if m == "US" else [],
             "forward": engine.forward_by_stage(pend["pct"], rep) if rep is not None else [],
             "forward_name": rep_name,
         }
