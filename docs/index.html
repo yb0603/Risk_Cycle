@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Risk &amp; Cycle · 공통</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<main>
+  <nav class="top" id="nav"></nav>
+  <h1>시장 진자는 지금 어디에 있나</h1>
+  <p class="lead">공포와 탐욕 사이 진자의 위치. 주식 37.5% · 크레딧 37.5% · 공통(금리·유동성·경기) 25%. <span id="asof"></span></p>
+  <div class="banner" id="demo" hidden>합성 데이터로 만든 시연 화면입니다. 실제 시장 값이 아닙니다.</div>
+  <div class="tabs" id="tabs" role="tablist"></div>
+
+  <section class="card">
+    <h2>진자 위치</h2>
+    <p class="sub">과거 대비 백분위(0 = 가장 공포, 100 = 가장 탐욕). 극단에서만 행동하는 것이 막스식 사용법입니다.</p>
+    <div class="grid g2">
+      <div>
+        <div class="stage" id="stage"></div>
+        <div class="small" id="pdate"></div>
+        <div class="meter" id="meter"></div>
+      </div>
+      <div class="tile">
+        <div class="label">권장 자세</div>
+        <div class="value" style="font-size:20px" id="posture"></div>
+        <div class="hint">극단적 공포·공포 = 공격 / 중간 = 아무것도 하지 않음 / 탐욕·극단적 탐욕 = 수비</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="grid g3" id="parts"></section>
+
+  <section class="card">
+    <h2>진자 추이</h2>
+    <p class="sub">파란 띠 = 공포 구간(20 이하), 빨간 띠 = 탐욕 구간(80 이상)</p>
+    <div class="chart"><canvas id="cPend" role="img" aria-label="진자 백분위 추이"></canvas></div>
+  </section>
+
+  <section class="card">
+    <h2>공통 블록 온도</h2>
+    <p class="sub">주식·크레딧 두 페이지 점수에 각각 25%로 들어가는 블록입니다. 온도가 높을수록 돈이 풀리고 위험을 감수하기 쉬운 환경입니다.</p>
+    <div class="grid g3" id="cblocks"></div>
+  </section>
+
+  <section class="card">
+    <h2>공통 지표</h2>
+    <div class="scroll"><table id="tbl"></table></div>
+  </section>
+
+  <section class="card" id="marksCard">
+    <h2>하워드 막스 메모와 맞춰 보기</h2>
+    <p class="sub">막스가 과열·공포를 경고한 시점에 진자가 같은 쪽을 가리켰는지 확인합니다(당시 시점까지의 데이터만 사용).</p>
+    <div class="scroll"><table id="marks"></table></div>
+  </section>
+
+  <section class="card">
+    <h2>단계별 이후 12개월 스프레드 변화</h2>
+    <p class="sub" id="fwdName"></p>
+    <div class="scroll"><table id="fwd"></table></div>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary><b>계산 방법</b></summary>
+      <ul class="small">
+        <li>지표마다 과거 전 기간 대비 현재 위치를 백분위(온도)로 바꿉니다. 그 시점까지의 데이터만 쓰므로 미래 정보가 섞이지 않습니다. 최소 60개월이 쌓여야 계산합니다.</li>
+        <li>지표 온도 평균 → 블록 온도, 블록 평균 → 공통·주식 전용·크레딧 전용 온도.</li>
+        <li>진자 = 주식 전용 37.5% + 크레딧 전용 37.5% + 공통 25%(공통은 한 번만 반영). 주식 페이지가 준비되기 전에는 남은 요소로 비중을 다시 나눕니다.</li>
+        <li>5단계: 0–5 극단적 공포 · 5–20 공포 · 20–80 중간 · 80–95 탐욕 · 95–100 극단적 탐욕.</li>
+      </ul>
+    </details>
+  </section>
+  <section class="card"><div class="small" id="failed"></div></section>
+</main>
+<script src="assets/chart.umd.js"></script>
+<script src="assets/app.js"></script>
+<script>
+const PART = { equity: ["주식 전용", "equity.html"], credit: ["크레딧 전용", "credit.html"], common: ["공통", "#cblocks"] };
+const W = { equity: 37.5, credit: 37.5, common: 25 };
+RC.start("common.json", (m, d) => {
+  const x = d.markets[m], p = x.pendulum, s = x.series;
+  const st = document.getElementById("stage");
+  st.textContent = `${p.stage} · ${RC.fmt(p.pct)}`; st.className = "stage " + RC.stageClass(p.stage);
+  document.getElementById("pdate").textContent = `기준월 ${p.date}`;
+  document.getElementById("posture").textContent = p.posture;
+  RC.meter(document.getElementById("meter"), p.pct);
+
+  document.getElementById("parts").innerHTML = ["equity", "credit", "common"].map(k => {
+    const v = p.parts_latest[k], [label, href] = PART[k];
+    return `<a class="tile" href="${href}" style="text-decoration:none;color:inherit">
+      <div class="label">${label} · 비중 ${W[k]}%</div>
+      <div class="value">${v == null ? "준비 중" : RC.fmt(v)}</div>
+      <div class="hint">${v == null ? "2단계에서 추가 예정. 지금은 나머지 요소로 계산" : "0–100 온도"}</div></a>`;
+  }).join("");
+
+  RC.tempChart("cPend", s.dates, [{ data: s.pendulum, label: "진자", borderColor: RC.css("--text") }]);
+
+  document.getElementById("cblocks").innerHTML = Object.entries(x.common_blocks).map(([k, v]) =>
+    `<div class="tile"><div class="label">${k}</div><div class="value">${RC.fmt(v)}</div>
+     <div class="hint">${RC.thermo(v).replace(/^[^<]*/, "")}</div></div>`).join("");
+
+  RC.indicatorTable(document.getElementById("tbl"), x.indicators);
+
+  const mc = document.getElementById("marksCard");
+  mc.hidden = !x.marks?.length;
+  if (x.marks?.length) document.getElementById("marks").innerHTML =
+    `<tr><th>시점</th><th>막스의 판단</th><th class="hide-m">기대</th><th class="num">진자</th><th>결과</th></tr>` +
+    x.marks.map(r => `<tr><td>${r.date}</td><td>${r.call}</td><td class="hide-m">${r.expected}</td>
+      <td class="num">${r.pct == null ? "–" : RC.fmt(r.pct)}<div class="small">${r.stage || ""}</div></td>
+      <td><span class="pill">${r.verdict}</span></td></tr>`).join("");
+
+  document.getElementById("fwdName").textContent =
+    `대표 스프레드: ${x.forward_name}. +는 이후 스프레드 확대(위험 회피), −는 축소. 공포 단계 뒤에 축소가 많아야 진입 신호로서 의미가 있습니다.`;
+  document.getElementById("fwd").innerHTML =
+    `<tr><th>단계</th><th class="num">해당 개월</th><th class="num">평균 변화(%p)</th><th class="num">확대 비율</th></tr>` +
+    x.forward.map(r => `<tr><td>${r.stage}</td><td class="num">${r.months}</td>
+      <td class="num">${r.mean == null ? "–" : (r.mean > 0 ? "+" : "") + RC.fmt(r.mean, 2)}</td>
+      <td class="num">${r.widen_share == null ? "–" : r.widen_share + "%"}</td></tr>`).join("");
+});
+</script>
+</body>
+</html>

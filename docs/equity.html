@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Risk &amp; Cycle · 주식</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<main>
+  <nav class="top" id="nav"></nav>
+  <h1>주식 사이클</h1>
+  <p class="lead">2단계에서 만들 페이지입니다. <span id="asof"></span></p>
+  <div class="banner" id="demo" hidden>합성 데이터로 만든 시연 화면입니다.</div>
+  <div class="tabs" id="tabs" role="tablist"></div>
+  <section class="card">
+    <h2>준비 중</h2>
+    <p class="sub">완성되면 주식 전용 75% + 공통 25%로 페이지 점수를 내고, 공통 페이지 진자에 37.5% 비중으로 들어갑니다.</p>
+    <table>
+      <tr><th>블록</th><th>예정 지표</th></tr>
+      <tr><td>밸류에이션</td><td>CAPE, 시가총액/GDP(버핏 지표), 한국 PBR</td></tr>
+      <tr><td>주식 위험 프리미엄</td><td>이익수익률 − 실질금리, 이익수익률 − 회사채 금리</td></tr>
+      <tr><td>심리·수급</td><td>VIX, 신용융자 잔고, 투자자 심리 조사</td></tr>
+    </table>
+  </section>
+  <div class="small" id="failed"></div>
+</main>
+<script src="assets/app.js"></script>
+<script>RC.start("equity.json", () => {});</script>
+</body>
+</html>

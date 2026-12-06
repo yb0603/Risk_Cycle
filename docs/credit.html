@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Risk &amp; Cycle · 크레딧</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<main>
+  <nav class="top" id="nav"></nav>
+  <h1>크레딧 사이클</h1>
+  <p class="lead">스프레드·내재 손실·레버리지·대출기준으로 본 신용시장 온도. 크레딧 전용 75% + 공통 25%. <span id="asof"></span></p>
+  <div class="banner" id="demo" hidden>합성 데이터로 만든 시연 화면입니다. 실제 시장 값이 아닙니다.</div>
+  <div class="tabs" id="tabs" role="tablist"></div>
+
+  <section class="grid g4">
+    <div class="tile"><div class="label">크레딧 페이지 단계</div><div class="stage" id="stage"></div><div class="hint" id="pdate"></div></div>
+    <div class="tile"><div class="label">페이지 점수(백분위)</div><div class="value" id="pct"></div><div class="hint">원점수 <span id="latest"></span></div></div>
+    <div class="tile"><div class="label">크레딧 전용 · 75%</div><div class="value" id="own"></div><div class="hint">아래 4개 블록 평균</div></div>
+    <div class="tile"><div class="label">공통 · 25%</div><div class="value" id="common"></div><div class="hint"><a href="index.html">공통 페이지에서 보기</a></div></div>
+  </section>
+
+  <section class="card">
+    <h2>크레딧 페이지 점수 추이</h2>
+    <div class="meter" id="meter"></div>
+    <div class="chart"><canvas id="cPage" role="img" aria-label="크레딧 페이지 백분위 추이"></canvas></div>
+  </section>
+
+  <section class="card">
+    <h2>신용 사이클 위치 <span class="pill">규칙 기반 v1</span></h2>
+    <p class="sub">막스의 신용 사이클 6단계 중 현재 위치. 스프레드 온도·6개월 변화·대출기준·레버리지로 판정합니다.</p>
+    <div class="stage" id="cycle"></div>
+    <div class="small" id="cycleDesc"></div>
+    <div class="scroll" style="margin-top:10px"><table id="cycleTbl"></table></div>
+  </section>
+
+  <section class="card">
+    <h2>블록 온도</h2>
+    <div class="grid g4" id="blocks" style="margin-bottom:12px"></div>
+    <div class="chart"><canvas id="cBlocks" role="img" aria-label="블록별 온도 추이"></canvas></div>
+  </section>
+
+  <section class="card">
+    <h2 id="repName">대표 스프레드</h2>
+    <p class="sub">%p. 원래 단위 그대로의 수준입니다(온도 아님).</p>
+    <div class="chart sm"><canvas id="cRep" role="img" aria-label="대표 스프레드 추이"></canvas></div>
+  </section>
+
+  <section class="card">
+    <h2>크레딧 지표</h2>
+    <p class="sub">스프레드는 성격별로 나눠 봅니다: 우량 스프레드(시장 전체 위험 가격) + 등급 간 차이(신용위험 가격). 같은 정보를 두 번 세지 않도록 합계 대신 분해값만 점수에 넣습니다.</p>
+    <div class="scroll"><table id="tbl"></table></div>
+  </section>
+
+  <section class="card"><div class="small" id="failed"></div></section>
+</main>
+<script src="assets/chart.umd.js"></script>
+<script src="assets/app.js"></script>
+<script>
+const CYCLE = [
+  ["1. 번영", "경기가 좋고 손실이 적어 대출이 늘기 시작"],
+  ["2. 대출 확대", "자금이 몰리고 스프레드가 좁아지며 대출이 늘어남"],
+  ["3. 무분별한 대출", "약한 차입자에게도 느슨한 조건으로 빌려줌. 막스가 가장 경계하는 국면"],
+  ["4. 손실", "부실이 드러나며 스프레드가 빠르게 벌어짐"],
+  ["5. 신용 경색", "대출기관이 문을 닫음. 우량 차입자도 돈을 빌리기 어려움"],
+  ["6. 회복", "공포가 정점을 지나 스프레드가 좁혀지기 시작. 좋은 진입 기회가 많은 국면"],
+];
+const COLORS = ["--s1", "--s2", "--s3", "--s4"];
+RC.start("credit.json", (m, d) => {
+  const x = d.markets[m], p = x.page, s = x.series;
+  const st = document.getElementById("stage");
+  st.textContent = p.stage; st.className = "stage " + RC.stageClass(p.stage);
+  document.getElementById("pdate").textContent = `기준월 ${p.date}`;
+  document.getElementById("pct").textContent = RC.fmt(p.pct);
+  document.getElementById("latest").textContent = RC.fmt(p.latest);
+  document.getElementById("own").textContent = RC.fmt(p.own);
+  document.getElementById("common").textContent = RC.fmt(p.common);
+  RC.meter(document.getElementById("meter"), p.pct);
+  RC.tempChart("cPage", s.dates, [{ data: s.page_pct, label: "크레딧 페이지", borderColor: RC.css("--text") }]);
+
+  document.getElementById("cycle").textContent = p.cycle || "–";
+  const cur = CYCLE.find(c => c[0] === p.cycle);
+  document.getElementById("cycleDesc").textContent = cur ? cur[1] : "판정에 필요한 데이터가 부족합니다.";
+  document.getElementById("cycleTbl").innerHTML = `<tr><th>단계</th><th>뜻</th></tr>` + CYCLE.map(([n, t]) =>
+    `<tr${n === p.cycle ? ' style="font-weight:650"' : ""}><td>${n === p.cycle ? "▶ " : ""}${n}</td><td>${t}</td></tr>`).join("");
+
+  const names = Object.keys(x.blocks);
+  document.getElementById("blocks").innerHTML = names.map((k, i) =>
+    `<div class="tile"><div class="label"><span style="display:inline-block;width:10px;height:3px;background:var(${COLORS[i]});vertical-align:middle;margin-right:5px"></span>${k}</div>
+     <div class="value">${RC.fmt(x.blocks[k])}</div></div>`).join("");
+  RC.tempChart("cBlocks", s.dates, names.map((k, i) =>
+    ({ data: s.blocks[k], label: k, borderColor: RC.css(COLORS[i]), borderWidth: 1.5 })), true);
+
+  document.getElementById("repName").textContent = `대표 스프레드 · ${s.rep_name}`;
+  RC.lineChart("cRep", s.dates, s.rep, "스프레드", RC.css("--s1"));
+  RC.indicatorTable(document.getElementById("tbl"), x.indicators);
+});
+</script>
+</body>
+</html>

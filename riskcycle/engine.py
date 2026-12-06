@@ -1,0 +1,172 @@
+"""점수 계산.
+
+지표 온도 → 블록 온도 → 묶음(공통·주식 전용·크레딧 전용) 온도 → 페이지 점수 → 진자.
+각 지표는 한 번만 계산되고, 공통 묶음은 주식·크레딧 페이지 점수에 각각 25%로 들어가며,
+진자에는 한 번만(25%) 들어간다.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from .registry import BLOCKS, Indicator
+
+MIN_HISTORY = 60          # 백분위를 내기 위한 최소 이력(개월)
+W_COMMON = 0.25           # 각 페이지 점수에서 공통 묶음 비중
+PENDULUM_W = {"equity": 0.375, "credit": 0.375, "common": 0.25}
+STAGES = [(5, "극단적 공포", "공격 최대 (분할 매수)"), (20, "공포", "공격 쪽으로"),
+          (80, "중간", "아무것도 하지 않음"), (95, "탐욕", "수비 쪽으로"),
+          (101, "극단적 탐욕", "수비 최대")]
+MARKS_CALLS = [  # 하워드 막스 메모 "Taking the Temperature"(2023) 등에서 밝힌 판단
+    ("2000-01", "닷컴 버블 경고 (bubble.com)", "hot"),
+    ("2005-05", "방어 전환 (There They Go Again)", "hot"),
+    ("2007-07", "방어 유지 (It's All Good)", "hot"),
+    ("2008-10", "공격적 매수 (The Limits to Negativism)", "cold"),
+    ("2012-03", "비관 과잉, 긍정적 (Déjà Vu All Over Again)", "cold"),
+    ("2020-03", "매수 (Nobody Knows II)", "cold"),
+]
+
+
+# ---------------------------------------------------------------- 기본 연산
+def expanding_pct(s: pd.Series, min_n: int = MIN_HISTORY) -> pd.Series:
+    """그 시점까지의 이력 안에서 현재 값의 백분위(0~100). 미래 데이터를 쓰지 않는다."""
+    x = s.dropna()
+    def f(v):
+        past, cur = v[:-1], v[-1]
+        return ((past < cur).mean() + 0.5 * (past == cur).mean()) * 100
+    return x.expanding(min_n).apply(f, raw=True).reindex(s.index)
+
+
+def temperature(s: pd.Series, hot: int) -> pd.Series:
+    p = expanding_pct(s)
+    return p if hot > 0 else 100 - p
+
+
+def stage_of(p: float) -> tuple[str, str]:
+    if pd.isna(p):
+        return "", ""
+    for cut, name, posture in STAGES:
+        if p < cut:
+            return name, posture
+    return STAGES[-1][1], STAGES[-1][2]
+
+
+def mean_available(df: pd.DataFrame, min_n: int = 1) -> pd.Series:
+    return df.mean(axis=1).where(df.notna().sum(axis=1) >= min_n)
+
+
+def weighted_available(parts: dict[str, pd.Series], w: dict[str, float]) -> pd.Series:
+    df = pd.DataFrame(parts)
+    weights = df.notna().mul(pd.Series(w)[df.columns], axis=1)
+    out = (df.fillna(0) * weights).sum(axis=1) / weights.sum(axis=1)
+    return out.where(weights.sum(axis=1) > 0)
+
+
+# ---------------------------------------------------------------- 묶음
+def group_temps(raw: pd.DataFrame, inds: list[Indicator], group: str):
+    """그룹의 지표 온도, 블록 온도, 그룹 온도."""
+    members = [i for i in inds if i.group == group and i.key in raw]
+    temps = pd.DataFrame({i.key: temperature(raw[i.key], i.hot) for i in members}, index=raw.index)
+    blocks = {}
+    for b in BLOCKS[group]:
+        keys = [i.key for i in members if i.block == b and i.score]
+        if keys:
+            blocks[b] = mean_available(temps[keys])
+    blocks = pd.DataFrame(blocks, index=raw.index)
+    gtemp = mean_available(blocks, min_n=min(2, max(1, blocks.shape[1])))
+    return temps, blocks, gtemp
+
+
+def credit_cycle(blocks: pd.DataFrame) -> pd.Series:
+    """크레딧 사이클 6단계 (막스의 크레딧 사이클). 규칙 기반 v1, 검토 대상."""
+    S = blocks.get("spread")
+    L = blocks.get("lending")
+    V = blocks.get("leverage")
+    if S is None:
+        return pd.Series("", index=blocks.index)
+    dS = S - S.shift(6)
+    out = []
+    for t in blocks.index:
+        s, d = S.get(t), dS.get(t)
+        l = L.get(t) if L is not None else np.nan
+        v = V.get(t) if V is not None else np.nan
+        if pd.isna(s):
+            out.append("")
+        elif s <= 20 and (pd.isna(l) or l <= 30):
+            out.append("5. 신용 경색")
+        elif s < 50 and not pd.isna(d) and d < -10:
+            out.append("4. 손실")
+        elif s <= 40 and not pd.isna(d) and d > 0:
+            out.append("6. 회복")
+        elif s >= 80 and ((not pd.isna(l) and l >= 60) or (not pd.isna(v) and v >= 80)):
+            out.append("3. 무분별한 대출")
+        elif s >= 50 and (pd.isna(l) or l >= 50) and (pd.isna(d) or d >= 0):
+            out.append("2. 대출 확대")
+        else:
+            out.append("1. 번영")
+    return pd.Series(out, index=blocks.index)
+
+
+# ---------------------------------------------------------------- 시장 단위
+def build_market(m: str, raw: pd.DataFrame, inds: list[Indicator]) -> dict:
+    inds = [i for i in inds if i.market == m]
+    res = {}
+    temps_all = {}
+    for g in ["common", "credit", "equity"]:
+        if any(i.group == g and i.key in raw for i in inds):
+            temps, blocks, gtemp = group_temps(raw, inds, g)
+            res[g] = {"temps": temps, "blocks": blocks, "own": gtemp}
+            temps_all.update(temps.to_dict("series"))
+    common = res.get("common", {}).get("own")
+
+    def page(g):
+        own = res[g]["own"]
+        if common is None:
+            return own
+        return weighted_available({"own": own, "common": common}, {"own": 1 - W_COMMON, "common": W_COMMON})
+
+    for g in ["credit", "equity"]:
+        if g in res:
+            res[g]["page"] = page(g)
+
+    parts = {g: res[g]["own"] for g in ["equity", "credit", "common"] if g in res}
+    pend_raw = weighted_available(parts, PENDULUM_W)
+    if not any(g in res for g in ["equity", "credit"]):
+        pend_raw = pend_raw * np.nan
+    pend = expanding_pct(pend_raw, min_n=36)
+    res["pendulum"] = {"raw": pend_raw, "pct": pend, "parts": list(parts)}
+    if "credit" in res:
+        res["credit"]["cycle"] = credit_cycle(res["credit"]["blocks"])
+    res["temps"] = pd.DataFrame(temps_all, index=raw.index)
+    return res
+
+
+def marks_check(pct: pd.Series) -> list[dict]:
+    out = []
+    for d, label, side in MARKS_CALLS:
+        t = pd.Timestamp(d) + pd.offsets.MonthEnd(0)
+        v = pct.get(t, np.nan)
+        if pd.isna(v):
+            verdict = "데이터 없음"
+        elif (side == "hot" and v >= 80) or (side == "cold" and v <= 20):
+            verdict = "일치"
+        elif (side == "hot" and v >= 60) or (side == "cold" and v <= 40):
+            verdict = "방향 일치"
+        else:
+            verdict = "불일치"
+        out.append({"date": d, "call": label, "expected": "탐욕(수비)" if side == "hot" else "공포(공격)",
+                    "pct": None if pd.isna(v) else round(float(v)), "stage": stage_of(v)[0], "verdict": verdict})
+    return out
+
+
+def forward_by_stage(pct: pd.Series, spread: pd.Series, h: int = 12) -> list[dict]:
+    fwd = (spread.shift(-h) - spread).reindex(pct.index)
+    df = pd.DataFrame({"stage": pct.map(lambda v: stage_of(v)[0]), "fwd": fwd}).dropna()
+    df = df[df.stage != ""]
+    out = []
+    for _, name, _ in STAGES:
+        x = df.loc[df.stage == name, "fwd"]
+        if len(x):
+            out.append({"stage": name, "months": int(len(x)), "mean": round(float(x.mean()), 2),
+                        "widen_share": round(float((x > 0).mean() * 100))})
+    return out

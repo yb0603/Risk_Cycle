@@ -1,0 +1,137 @@
+"""데이터 수집. 각 함수는 월말 기준 pd.Series 를 돌려준다.
+
+API 키는 환경변수(ECOS_API_KEY)로만 받는다. 오류 메시지에서 키를 지운 뒤 밖으로 낸다.
+원자료는 data/cache/ 에 저장하며 이 폴더는 저장소에 올리지 않는다.
+"""
+from __future__ import annotations
+
+import io
+import json
+import os
+import re
+from pathlib import Path
+
+import pandas as pd
+import requests
+
+CACHE = Path(__file__).resolve().parent.parent / "data" / "cache"
+FRED = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}"
+ECOS = "https://ecos.bok.or.kr/api/StatisticSearch/{key}/json/kr/1/100000/{table}/{freq}/{start}/{end}/{item}"
+BIS = "https://stats.bis.org/api/v2/data/dataflow/BIS/WS_TC/2.0/Q.{cty}.N.A.M.770.A?format=csv"
+FFILL = 6  # 분기 지표 발표 지연을 감안해 최대 6개월 앞값 사용
+
+
+def redact(msg: str) -> str:
+    key = os.environ.get("ECOS_API_KEY")
+    if key:
+        msg = msg.replace(key, "***")
+    return re.sub(r"(StatisticSearch/)[^/]+", r"\1***", msg)[:200]
+
+
+def monthly(s: pd.Series) -> pd.Series:
+    return s.dropna().resample("ME").last().ffill(limit=FFILL)
+
+
+def _get(url: str, name: str) -> str:
+    CACHE.mkdir(parents=True, exist_ok=True)
+    path = CACHE / name
+    if not path.exists():
+        r = requests.get(url, timeout=90)
+        r.raise_for_status()
+        path.write_text(r.text)
+    return path.read_text()
+
+
+# ---------------------------------------------------------------- FRED
+def _fred_raw(sid: str) -> pd.Series:
+    df = pd.read_csv(io.StringIO(_get(FRED.format(sid=sid), f"fred_{sid}.csv")), na_values=".")
+    return pd.Series(df.iloc[:, 1].astype(float).values, index=pd.to_datetime(df.iloc[:, 0])).dropna()
+
+
+def fred(sid):
+    return monthly(_fred_raw(sid))
+
+
+def fred_diff(a, b):
+    x, y = monthly(_fred_raw(a)).align(monthly(_fred_raw(b)), join="inner")
+    return (x - y).dropna()
+
+
+def fred_ratio(a, b, scale=1.0):
+    x, y = monthly(_fred_raw(a)).align(monthly(_fred_raw(b)), join="inner")
+    return (x / y / 1000 * scale).dropna()  # 백만달러 ÷ 십억달러 보정
+
+
+def fred_pct(sid, n):
+    s = _fred_raw(sid)
+    return monthly(s.pct_change(n, fill_method=None) * 100)
+
+
+def fred_chg(sid, n):
+    return monthly(_fred_raw(sid).diff(n))
+
+
+# ---------------------------------------------------------------- ECOS
+def _ecos_raw(table: str, freq: str, item: str) -> pd.Series:
+    key = os.environ.get("ECOS_API_KEY")
+    if not key and not (CACHE / f"ecos_{table}_{freq}_{item}.json").exists():
+        raise RuntimeError("ECOS_API_KEY 없음")
+    fmt = {"D": "%Y%m%d", "M": "%Y%m", "Q": None}[freq]
+    today = pd.Timestamp.today()
+    start, end = ("19900101", today.strftime("%Y%m%d")) if freq == "D" else \
+                 ("199001", today.strftime("%Y%m")) if freq == "M" else ("1990Q1", f"{today.year}Q4")
+    url = ECOS.format(key=key or "", table=table, freq=freq, start=start, end=end, item=item)
+    try:
+        txt = _get(url, f"ecos_{table}_{freq}_{item}.json")
+    except Exception as e:
+        raise RuntimeError(redact(str(e))) from None
+    js = json.loads(txt)
+    if "StatisticSearch" not in js:
+        (CACHE / f"ecos_{table}_{freq}_{item}.json").unlink(missing_ok=True)
+        raise RuntimeError(f"ECOS 응답 오류 {table}/{item}: {redact(str(js.get('RESULT', ''))[:120])}")
+    rows = js["StatisticSearch"]["row"]
+    t = [r["TIME"] for r in rows]
+    if freq == "Q":
+        idx = pd.PeriodIndex([x.replace("Q", "-Q") for x in t], freq="Q").to_timestamp(how="end")
+    else:
+        idx = pd.to_datetime(t, format=fmt)
+    v = pd.to_numeric(pd.Series([r["DATA_VALUE"] for r in rows]), errors="coerce").values
+    return pd.Series(v, index=idx).dropna().sort_index()
+
+
+def ecos(spec):
+    return monthly(_ecos_raw(*spec))
+
+
+def ecos_diff(a, b):
+    x, y = monthly(_ecos_raw(*a)).align(monthly(_ecos_raw(*b)), join="inner")
+    return (x - y).dropna()
+
+
+def ecos_pct(spec, n):
+    return monthly(_ecos_raw(*spec).pct_change(n, fill_method=None) * 100)
+
+
+def kr_unemp_chg():
+    labor = monthly(_ecos_raw("901Y027", "M", "I61B"))
+    emp = monthly(_ecos_raw("901Y027", "M", "I61BA"))
+    rate = (1 - emp / labor) * 100
+    return rate.diff(12).dropna()  # 원계열이라 12개월 차분으로 계절성 제거
+
+
+# ---------------------------------------------------------------- BIS
+def bis_credit(cty):
+    df = pd.read_csv(io.StringIO(_get(BIS.format(cty=cty), f"bis_tc_{cty}.csv")))
+    idx = pd.PeriodIndex(df["TIME_PERIOD"], freq="Q").to_timestamp(how="end")
+    return monthly(pd.Series(df["OBS_VALUE"].astype(float).values, index=idx).sort_index())
+
+
+FUNCS = {f.__name__: f for f in [fred, fred_diff, fred_ratio, fred_pct, fred_chg,
+                                  ecos, ecos_diff, ecos_pct, kr_unemp_chg, bis_credit]}
+
+
+def load(fetch: tuple) -> pd.Series:
+    name, *args = fetch
+    s = FUNCS[name](*args)
+    s.index = s.index.normalize()
+    return s
