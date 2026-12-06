@@ -1,0 +1,23 @@
+name: probe-sources
+on:
+  workflow_dispatch:
+    inputs:
+      tables:
+        description: "ECOS 통계표 코드(공백 구분)"
+        required: false
+        default: ""
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - run: python tools/probe.py ${{ inputs.tables }}
+        env:
+          ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
