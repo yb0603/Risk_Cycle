@@ -2,7 +2,7 @@
 import os, sys, requests
 
 KEY = os.environ.get("ECOS_API_KEY", "")
-WORDS = ["소비자물가", "M2", "실업률", "대출행태", "경기종합", "회사채", "기대인플레", "신용융자", "부도"]
+WORDS = ["경제활동", "고용", "주식", "증권", "발행"]
 
 def ecos(path):
     r = requests.get(f"https://ecos.bok.or.kr/api/{path.replace('{KEY}', KEY)}", timeout=60)
