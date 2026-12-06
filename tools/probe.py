@@ -2,7 +2,7 @@
 import os, sys, requests
 
 KEY = os.environ.get("ECOS_API_KEY", "")
-WORDS = ["경제활동", "고용", "주식", "증권", "발행"]
+WORDS = ["@@none@@"]
 
 def ecos(path):
     r = requests.get(f"https://ecos.bok.or.kr/api/{path.replace('{KEY}', KEY)}", timeout=60)
@@ -16,7 +16,7 @@ for r in hits:
     print("TABLE", r["STAT_CODE"], r["CYCLE"], r["STAT_NAME"])
 for code in sys.argv[1:]:
     js = ecos(f"StatisticItemList/{{KEY}}/json/kr/1/300/{code}")
-    for r in js.get("StatisticItemList", {}).get("row", [])[:120]:
+    for r in js.get("StatisticItemList", {}).get("row", [])[:45]:
         print("ITEM", code, r["CYCLE"], r["ITEM_CODE"], r["ITEM_NAME"], r.get("START_TIME"), r.get("END_TIME"))
 
 for url in ["https://stats.bis.org/api/v2/data/dataflow/BIS/WS_TC/2.0/Q.KR.N.A.M.770.A?format=csv",
