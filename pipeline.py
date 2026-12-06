@@ -40,6 +40,7 @@ START = "1986-01-01"
 MIN_HISTORY = 60
 Z_CLIP = 3.0
 MOMENTUM = 6  # 사이클 국면용 RPI 변화 기간(개월)
+LAST_OBS: dict[str, str] = {}  # 앞값 채우기 전 실제 마지막 관측월
 
 FRED_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}"
 ECOS_URL = ("https://ecos.bok.or.kr/api/StatisticSearch/{key}/json/kr/1/100000/"
@@ -158,7 +159,7 @@ def build_market(m: str, raw: pd.DataFrame, meta: pd.DataFrame) -> dict:
         p_, z_ = pct[k].dropna(), z[k].dropna()
         inds.append({
             "name": meta.at[k, "name"], "role": meta.at[k, "role"], "unit": meta.at[k, "unit"],
-            "note": meta.at[k, "note"], "date": f"{s.index[-1]:%Y-%m}", "value": round(float(s.iloc[-1]), 3),
+            "note": meta.at[k, "note"], "date": LAST_OBS.get(k, f"{s.index[-1]:%Y-%m}"), "value": round(float(s.iloc[-1]) * meta.at[k, "scale"], 3),
             "pct": None if p_.empty else round(float(p_.iloc[-1])),
             "z": None if z_.empty else round(float(z_.iloc[-1]), 2),
         })
@@ -204,6 +205,7 @@ def collect() -> tuple[pd.DataFrame, list[str]]:
     for ind in ALL:
         try:
             raw[ind.key] = load(ind)
+            LAST_OBS[ind.key] = f"{raw[ind.key].dropna().index[-1]:%Y-%m}"
         except Exception as e:  # 한 지표 실패로 전체를 멈추지 않는다
             failed.append(f"{ind.name}: {redact(str(e))}")
     return pd.DataFrame(raw).loc[START:].ffill(limit=6), failed
