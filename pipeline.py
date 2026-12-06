@@ -191,6 +191,13 @@ def backtest(df: pd.DataFrame, spread: pd.Series, h: int = 12) -> list[dict]:
 
 
 # ------------------------------------------------------------------ 실행
+def redact(msg: str) -> str:
+    """오류 메시지에 섞일 수 있는 API 키를 지운다. 결과는 공개 페이지(docs/data.json)에 실리기 때문."""
+    key = os.environ.get("ECOS_API_KEY")
+    msg = msg.replace(key, "***") if key else msg
+    return re.sub(r"(StatisticSearch/)[^/]+", r"\1***", msg)[:200]
+
+
 def collect() -> tuple[pd.DataFrame, list[str]]:
     CACHE.mkdir(exist_ok=True)
     raw, failed = {}, []
@@ -198,7 +205,7 @@ def collect() -> tuple[pd.DataFrame, list[str]]:
         try:
             raw[ind.key] = load(ind)
         except Exception as e:  # 한 지표 실패로 전체를 멈추지 않는다
-            failed.append(f"{ind.name}: {e}")
+            failed.append(f"{ind.name}: {redact(str(e))}")
     return pd.DataFrame(raw).loc[START:].ffill(limit=6), failed
 
 

@@ -46,6 +46,13 @@ cd docs && python -m http.server # http://localhost:8000 에서 대시보드 확
 
 현재 `docs/data.json`은 합성 데이터이며 화면 상단에 그렇게 표시된다.
 
+## 보안
+
+- API 키는 코드나 파일에 넣지 않는다. GitHub에서는 Repository secret(`ECOS_API_KEY`), 로컬에서는 환경변수로만 쓴다. `.env`는 `.gitignore`에 들어 있다.
+- 수집 오류 메시지는 공개 페이지에 실리기 전에 키를 지운다(`pipeline.redact`).
+- 워크플로는 이 저장소 콘텐츠 쓰기 권한만 갖고, 외부 기여(PR)로는 실행되지 않는다(schedule·수동 실행만).
+- 개인 포트폴리오·보유 종목 같은 개인 정보는 이 저장소에 두지 않는다.
+
 ## 구조
 
 ```
