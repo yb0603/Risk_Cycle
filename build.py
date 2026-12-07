@@ -15,7 +15,7 @@ import pandas as pd
 from riskcycle import engine
 from riskcycle.registry import BLOCKS, GROUPS, REGISTRY
 from riskcycle.markets import INDICES
-from riskcycle.sources import load, monthly, naver_daily, redact, yahoo_daily
+from riskcycle.sources import FFILL as sources_ffill, load, monthly, naver_daily, redact, yahoo_daily
 
 ROOT = Path(__file__).parent
 START = "1980-01-01"
@@ -31,8 +31,14 @@ def collect():
         except Exception as e:  # 한 지표 실패로 전체를 멈추지 않는다
             failed.append(f"{ind.market} {ind.name}: {redact(str(e))}")
     # 미래 날짜(전망치 등)가 섞이지 않도록 이번 달까지만 사용
-    df = pd.DataFrame(raw).sort_index().loc[START:pd.Timestamp.today() + pd.offsets.MonthEnd(0)]
-    return df.ffill(limit=6), failed, last
+    end = pd.Timestamp.today().normalize() + pd.offsets.MonthEnd(0)
+    df = pd.DataFrame(raw).sort_index().loc[START:end]
+    df = df.reindex(pd.date_range(df.index[0], end, freq="ME"))
+    # 지표마다 마지막 값을 쓸 수 있는 기간(stale)까지 채운다. 블록이 들쭉날쭉 빠지면 평균이 튀기 때문.
+    keys = {i.key: i for i in REGISTRY}
+    for c in df.columns:
+        df[c] = df[c].ffill(limit=max(keys[c].stale - sources_ffill, 0))
+    return df, failed, last
 
 
 def demo():

@@ -19,7 +19,7 @@ CACHE = Path(__file__).resolve().parent.parent / "data" / "cache"
 FRED = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}"
 ECOS = "https://ecos.bok.or.kr/api/StatisticSearch/{key}/json/kr/1/100000/{table}/{freq}/{start}/{end}/{item}"
 BIS = "https://stats.bis.org/api/v2/data/dataflow/BIS/WS_TC/2.0/Q.{cty}.N.A.M.770.A?format=csv"
-FFILL = 6  # 분기 지표 발표 지연을 감안해 최대 6개월 앞값 사용
+FFILL = 3  # 서로 다른 주기의 시계열을 맞출 때만 쓰는 짧은 채움. 발표 지연 반영은 build.collect 에서 지표별 stale 로
 
 
 def redact(msg: str) -> str:

@@ -27,6 +27,7 @@ class Indicator:
     source: str = ""
     score: bool = True
     status: str = ""      # 유지 / 이동 / 신규 / 통합 / 표시만
+    stale: int = 6        # 새 값이 없을 때 마지막 값을 최대 몇 개월 쓰는가 (분기·발표 지연이 긴 지표는 12)
 
 
 GROUPS = {"common": "공통", "equity": "주식", "credit": "크레딧"}
@@ -82,11 +83,11 @@ REGISTRY: list[Indicator] = [
       "FRED 제공 이력이 약 3년이라 표시만", "FRED (ICE BofA)", score=False, status="표시만"),
     I("us_excess", "US", "credit", "excess", "초과 프리미엄 (Baa 스프레드 − 기업대출 상각률)", -1,
       ("fred_diff", "BAA10Y", "CORBLACBS"), "%p",
-      "스프레드가 실제 손실을 얼마나 넘어서 보상하는가", "FRED BAA10Y, CORBLACBS", status="신규"),
+      "스프레드가 실제 손실을 얼마나 넘어서 보상하는가", "FRED BAA10Y, CORBLACBS", status="신규", stale=12),
     I("us_corp_debt", "US", "credit", "leverage", "비금융기업 부채 / GDP", 1, ("fred_ratio", "BCNSDODNS", "GDP", 100), "%",
-      "기업 부문의 구조적 레버리지", "FRED BCNSDODNS, GDP", status="유지"),
+      "기업 부문의 구조적 레버리지", "FRED BCNSDODNS, GDP", status="유지", stale=12),
     I("us_sloos", "US", "credit", "lending", "은행 대출기준 순강화 비율 (SLOOS)", -1, ("fred", "DRTSCILM"), "%",
-      "대출 기준을 조인 은행 비율 − 푼 은행 비율. 조이는 쪽(+)일수록 차가움", "FRED DRTSCILM", status="유지"),
+      "대출 기준을 조인 은행 비율 − 푼 은행 비율. 조이는 쪽(+)일수록 차가움", "FRED DRTSCILM", status="유지", stale=12),
     # ================================================================ 크레딧 · 한국
     I("kr_aa", "KR", "credit", "spread", "우량 프리미엄 (회사채 AA- 3년 − 국고 3년)", -1,
       ("ecos_diff", ("817Y002", "D", "010300000"), ("817Y002", "D", "010200000")), "%p",
@@ -98,13 +99,13 @@ REGISTRY: list[Indicator] = [
       ("ecos_diff", ("817Y002", "D", "010503000"), ("817Y002", "D", "010502000")), "%p",
       "단기자금시장 경색 (2022년 레고랜드 사태 때 급등)", "ECOS 817Y002", status="유지"),
     I("kr_corp_debt", "KR", "credit", "leverage", "비금융기업 신용 / GDP", 1, ("bis_credit", "KR"), "%",
-      "기업 부문의 구조적 레버리지", "BIS 총신용 통계", status="신규"),
+      "기업 부문의 구조적 레버리지", "BIS 총신용 통계", status="신규", stale=12),
     I("kr_lend_attitude", "KR", "credit", "lending", "은행 대기업 대출태도지수", 1,
       ("ecos", ("514Y001", "Q", "AA01")), "",
-      "은행의 대출 태도. +는 완화, −는 강화 (다음 분기 전망)", "ECOS 514Y001 대출행태서베이", status="신규"),
+      "은행의 대출 태도. +는 완화, −는 강화 (다음 분기 전망)", "ECOS 514Y001 대출행태서베이", status="신규", stale=12),
     I("kr_credit_risk", "KR", "credit", "lending", "은행 대기업 신용위험지수", -1,
       ("ecos", ("514Y002", "Q", "BB01")), "",
-      "은행이 보는 차주 신용위험. 낮게 볼수록 안일", "ECOS 514Y002 대출행태서베이", status="신규"),
+      "은행이 보는 차주 신용위험. 낮게 볼수록 안일", "ECOS 514Y002 대출행태서베이", status="신규", stale=12),
 ]
 
 
