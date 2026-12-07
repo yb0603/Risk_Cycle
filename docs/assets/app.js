@@ -31,7 +31,7 @@ const RC = (() => {
     plugins: { legend: { display: false }, tooltip: { callbacks: {} } },
     scales: {
       x: { ticks: { color: css("--muted"), maxTicksLimit: innerWidth < 760 ? 4 : 8, maxRotation: 0,
-                    callback(v) { return this.getLabelForValue(v).slice(0, 4); } }, grid: { display: false } },
+                    callback(v) { const l = this.getLabelForValue(v); return this.chart.data.labels.length < 60 ? l : l.slice(0, 4); } }, grid: { display: false } },
       y: { ticks: { color: css("--muted") }, grid: { color: css("--grid") } },
     },
     elements: { point: { radius: 0, hoverRadius: 4 }, line: { borderWidth: 2, tension: 0 } },
@@ -91,8 +91,8 @@ const RC = (() => {
       d.className = "detail";
       d.innerHTML = `<td colspan="4"><div class="small only-m">${i.why} · ${i.source}</div>
         <div class="grid ${hasT ? "g2e" : ""}">
-          <div><div class="dlabel">값 (${i.unit || "원 단위"})</div><div class="chart sm"><canvas id="${id}-v" role="img" aria-label="${i.name} 값 추이"></canvas></div></div>
-          ${hasT ? `<div><div class="dlabel">온도 (0–100, ${i.hot > 0 ? "값이 높을수록" : "값이 낮을수록"} 탐욕)</div><div class="chart sm"><canvas id="${id}-t" role="img" aria-label="${i.name} 온도 추이"></canvas></div></div>` : ""}
+          <div><div class="dlabel">값 (${i.unit || "지수"})</div><div class="chart sm"><canvas id="${id}-v" role="img" aria-label="${i.name} 값 추이"></canvas></div></div>
+          ${hasT ? `<div><div class="dlabel">온도 (0–100, 높을수록 탐욕) · 이 지표는 값이 ${i.hot > 0 ? "오를수록" : "내릴수록"} 온도가 올라갑니다</div><div class="chart sm"><canvas id="${id}-t" role="img" aria-label="${i.name} 온도 추이"></canvas></div></div>` : ""}
         </div></td>`;
       tr.after(d);
       lineChart(`${id}-v`, lab, val, i.unit || "값", css("--s1"));
