@@ -37,6 +37,12 @@
   </section>
 
   <section class="card">
+    <h2>블록 온도는 이렇게 계산됩니다</h2>
+    <p class="sub">페이지 맨 아래 지표 표의 지표들이 블록 온도를 만드는 재료입니다. 지표 온도 → 블록 온도(평균) → 고유 온도(블록 평균) → 페이지 점수(과거 대비 백분위) 순서입니다.</p>
+    <div id="calc"></div>
+  </section>
+
+  <section class="card">
     <h2>블록 온도</h2>
     <div class="grid g4" id="blocks" style="margin-bottom:12px"></div>
     <div class="chart"><canvas id="cBlocks" role="img" aria-label="블록별 온도 추이"></canvas></div>
@@ -97,6 +103,7 @@ RC.start("credit.json", (m, d) => {
   document.getElementById("repName").textContent = `대표 스프레드 · ${s.rep_name}`;
   RC.lineChart("cRep", s.dates, s.rep, "스프레드", RC.css("--s1"));
   RC.indicatorTable(document.getElementById("tbl"), x.indicators, s.dates);
+  RC.calcCard(document.getElementById("calc"), x.calc, "크레딧 고유 온도");
 });
 </script>
 </body>

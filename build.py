@@ -109,10 +109,10 @@ def formula(fetch) -> str:
     return str(fetch)
 
 
-def temp_calc(s: pd.Series, hot: int):
+def temp_calc(s: pd.Series, hot: int, min_n: int = engine.MIN_HISTORY):
     """최근 온도가 어떻게 나왔는지: 과거 몇 개월 중 몇 개월보다 높은가."""
     x = s.dropna()
-    if len(x) <= engine.MIN_HISTORY:
+    if len(x) <= min_n:
         return None
     past, cur = x.iloc[:-1], x.iloc[-1]
     below, equal = int((past < cur).sum()), int((past == cur).sum())
@@ -221,6 +221,32 @@ def periods(flag: pd.Series) -> list[dict]:
     return merged
 
 
+def pend_calc(res: dict, pend: dict) -> dict:
+    raw_s = pend["raw"].dropna()
+    if raw_s.empty:
+        return {}
+    t = raw_s.index[-1]
+    parts = {g: (None if pd.isna(res[g]["own"].get(t, np.nan)) else round(float(res[g]["own"][t]), 1)) for g in pend["parts"]}
+    return {"date": f"{t:%Y-%m}", "parts": parts, "weights": engine.PENDULUM_W, "raw": round(float(raw_s.iloc[-1]), 1),
+            "pct": temp_calc(raw_s, 1, min_n=36)}
+
+
+def block_calc(g: dict, temps: pd.DataFrame, group: str) -> dict:
+    """마지막 달의 블록 온도가 어떤 지표 온도의 평균인지, 고유 온도가 어떤 블록의 평균인지."""
+    own = g["own"].dropna()
+    if own.empty:
+        return {}
+    t = own.index[-1]
+    blocks = []
+    for b in g["blocks"].columns:
+        v = g["blocks"][b].get(t)
+        members = [{"name": i.name, "temp": None if pd.isna(temps[i.key].get(t, np.nan)) else round(float(temps[i.key][t]), 1)}
+                   for i in REGISTRY if i.group == group and i.block == b and i.score and i.key in temps]
+        blocks.append({"name": BLOCKS[group][b], "value": None if pd.isna(v) else round(float(v), 1), "members": members})
+    return {"date": f"{t:%Y-%m}", "blocks": blocks, "own": round(float(own.iloc[-1]), 1),
+            "pct": temp_calc(g["page"].loc[:t], 1, min_n=36)}
+
+
 def main():
     is_demo = "--demo" in sys.argv
     out_dir = Path(sys.argv[sys.argv.index("--out") + 1]) if "--out" in sys.argv else ROOT / "docs" / "data"
@@ -251,7 +277,8 @@ def main():
         common_js["markets"][m] = {
             "pendulum": {"date": p_date, "pct": p_last, "stage": stage, "posture": posture,
                          "raw": last_val(pend["raw"])[0], "parts": pend["parts"],
-                         "parts_latest": {g: last_val(res[g]["own"])[0] for g in pend["parts"]}},
+                         "parts_latest": {g: last_val(res[g]["own"])[0] for g in pend["parts"]},
+                         "calc": pend_calc(res, pend)},
             "series": {"dates": dates, "pendulum": r(pend["pct"]), "pendulum_raw": r(pend["raw"]),
                        "common": r(cm["own"]) if cm else [], "credit_own": r(cr["own"]) if cr else [],
                        "equity_own": r(res["equity"]["own"]) if "equity" in res else []},
@@ -283,6 +310,7 @@ def main():
                            "blocks": {BLOCKS["credit"][b]: r(cr["blocks"][b]) for b in cr["blocks"]},
                            "cycle": list(cr["cycle"]), "rep": r(rep, 2) if rep is not None else [], "rep_name": rep_name},
                 "indicators": indicator_rows(raw, res["temps"], m, "credit", last),
+                "calc": block_calc(cr, res["temps"], "credit"),
             }
         eqg = res.get("equity")
         if eqg:
@@ -300,6 +328,7 @@ def main():
                            "rep": r(eq_rep, 2) if eq_rep is not None else [],
                            "rep_name": tt["eq"]["name"] if "eq" in tt else ""},
                 "indicators": indicator_rows(raw, res["temps"], m, "equity", last),
+                "calc": block_calc(eqg, res["temps"], "equity"),
             }
             equity_js["ready"] = True
 

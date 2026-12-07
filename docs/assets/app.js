@@ -205,5 +205,26 @@ const RC = (() => {
     draw(id, { type: "line", options: o, data: { labels, datasets: sets.map(x => ({ ...x, borderWidth: 2, spanGaps: true })) } });
   }
 
-  return { overlay, multiLine, css, fmt, meter, thermo, tempChart, lineChart, indicatorTable, start, stageClass };
+  // 블록 온도 → 고유 온도 → 페이지 점수(백분위) 계산 과정을 실제 숫자로
+  function calcCard(el, c, ownLabel) {
+    if (!c || !c.blocks) { el.innerHTML = ""; return; }
+    const f1 = v => v == null ? "–" : fmt(v, 1);
+    const used = c.blocks.filter(b => b.value != null);
+    const rows = c.blocks.map(b => {
+      const ms = b.members.filter(x => x.temp != null);
+      const expr = ms.length > 1 ? `(${ms.map(x => f1(x.temp)).join(" + ")}) ÷ ${ms.length}` : ms.length ? f1(ms[0].temp) : "자료 없음";
+      return `<tr><td><b>${b.name}</b></td>
+        <td>${b.members.map(x => `${x.name} <b>${f1(x.temp)}</b>`).join("<br>")}</td>
+        <td class="num">${expr}<div><b>= ${f1(b.value)}</b></div></td></tr>`;
+    }).join("");
+    const p = c.pct;
+    el.innerHTML = `<p class="small">기준월 ${c.date}. 지표 온도(0–100)는 아래 지표 표에서 줄을 누르면 산식을 볼 수 있습니다. 표시만 하는 지표(HY·IG OAS 등)는 계산에 들어가지 않습니다.</p>
+      <div class="scroll"><table><tr><th>블록</th><th>구성 지표 · 온도</th><th class="num">블록 온도 = 평균</th></tr>${rows}</table></div>
+      <ol class="calc">
+        <li>${ownLabel} = 블록 온도의 평균 = (${used.map(b => f1(b.value)).join(" + ")}) ÷ ${used.length} = <b>${f1(c.own)}</b> (원점수)</li>
+        ${p ? `<li>페이지 점수(백분위) = 원점수 ${f1(c.own)}가 과거 ${p.n}개월(${p.from}~${p.to}) 중 ${p.below}개월보다 높음 → ${p.below}${p.equal ? ` + 0.5×${p.equal}` : ""} ÷ ${p.n} × 100 = <b>${f1(p.pct)}</b></li>` : ""}
+      </ol>`;
+  }
+
+  return { overlay, calcCard, multiLine, css, fmt, meter, thermo, tempChart, lineChart, indicatorTable, start, stageClass };
 })();

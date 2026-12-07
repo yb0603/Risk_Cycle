@@ -24,6 +24,7 @@
         <div class="small" id="pdate"></div>
         <div class="meter" id="meter"></div>
         <div class="small" id="rawBoth" style="margin-top:6px"></div>
+        <details style="margin-top:6px"><summary class="small">진자 계산 과정 보기</summary><ol class="calc" id="pcalc"></ol></details>
       </div>
       <div class="tile">
         <div class="label">권장 자세</div>
@@ -129,6 +130,16 @@ RC.start("common.json", (m, d) => {
   document.getElementById("pdate").textContent = `기준월 ${p.date}`;
   document.getElementById("posture").textContent = p.posture;
   RC.meter(document.getElementById("meter"), p.pct);
+  const pc_ = p.calc || {}, f1 = v => v == null ? "–" : RC.fmt(v, 1), PN = { equity: "주식 고유", credit: "크레딧 고유" };
+  if (pc_.parts) {
+    const ks = Object.keys(pc_.parts).filter(k => pc_.parts[k] != null);
+    const wsum = ks.reduce((a, k) => a + pc_.weights[k], 0);
+    document.getElementById("pcalc").innerHTML =
+      `<li>${ks.map(k => `<a href="${k}.html">${PN[k]}</a> ${f1(pc_.parts[k])}`).join(", ")} (각 페이지에서 블록별 계산을 볼 수 있습니다)</li>
+       <li>원점수 = ${ks.map(k => `${f1(pc_.parts[k])} × ${pc_.weights[k] / wsum}`).join(" + ")} = <b>${f1(pc_.raw)}</b></li>
+       ${pc_.pct ? `<li>진자(백분위) = 원점수 ${f1(pc_.raw)}가 과거 ${pc_.pct.n}개월(${pc_.pct.from}~${pc_.pct.to}) 중 ${pc_.pct.below}개월보다 높음 → ${pc_.pct.below} ÷ ${pc_.pct.n} × 100 = <b>${f1(pc_.pct.pct)}</b></li>` : ""}
+       <li class="small">기준월 ${pc_.date}</li>`;
+  }
   document.getElementById("rawBoth").innerHTML = "원점수 " + Object.entries(d.markets).map(([k, v]) =>
     `<b>${NAME[k]}</b> ${RC.fmt(v.pendulum.raw, 1)} <span class="small">(백분위 ${RC.fmt(v.pendulum.pct, 0)})</span>`).join(" · ");
 
