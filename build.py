@@ -245,6 +245,17 @@ def main():
                 "indicators": indicator_rows(raw, res["temps"], m, "credit", last),
             }
 
+    # 안전장치: 점수 지표가 시장별로 3개 넘게 빠지면 결과가 왜곡되므로 기존 공개 데이터를 덮어쓰지 않는다
+    if not is_demo:
+        for mk in ["US", "KR"]:
+            want = [i.key for i in REGISTRY if i.market == mk and i.score]
+            miss = [k for k in want if k not in raw or raw[k].dropna().empty]
+            if len(miss) > 3:
+                print(f"ABORT: {mk} 점수 지표 {len(miss)}/{len(want)}개 수집 실패 → 기존 데이터 유지")
+                for f in common_js["failed"]:
+                    print("  -", f)
+                sys.exit(1)
+
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, js in [("common", common_js), ("credit", credit_js), ("equity", equity_js)]:
         (out_dir / f"{name}.json").write_text(json.dumps(js, ensure_ascii=False, separators=(",", ":")))
