@@ -178,5 +178,17 @@ const RC = (() => {
     pick(markets.includes(saved) ? saved : markets[0]);
   }
 
-  return { css, fmt, meter, thermo, tempChart, lineChart, indicatorTable, start, stageClass };
+  // 두 시계열 겹쳐 보기: 축을 하나로 두기 위해 각 선을 기간 내 최저=0·최고=100 으로 맞춘다
+  function overlay(id, labels, sets) {
+    const o = base();
+    o.scales.y.min = 0; o.scales.y.max = 100;
+    o.scales.y.ticks.callback = v => v === 0 ? "최저" : v === 100 ? "최고" : "";
+    o.plugins.legend = { display: true, position: "top", align: "start", labels: { color: css("--text"), boxWidth: 14, boxHeight: 2 } };
+    o.plugins.tooltip.callbacks.label = c => { const d = c.dataset, v = d.raw[c.dataIndex];
+      return `${d.label}: ${v == null ? "–" : fmt(v, d.digits)}${d.unit ? " " + d.unit : ""}`; };
+    draw(id, { type: "line", options: o, data: { labels, datasets: sets.map(x => ({
+      label: x.label, data: x.norm, raw: x.raw, unit: x.unit, digits: x.digits, borderColor: x.color, borderWidth: 2, spanGaps: true })) } });
+  }
+
+  return { overlay, css, fmt, meter, thermo, tempChart, lineChart, indicatorTable, start, stageClass };
 })();

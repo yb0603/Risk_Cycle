@@ -7,12 +7,13 @@
 <link rel="stylesheet" href="assets/app.css">
 </head>
 <body>
-<main>
+<main class="wide">
   <nav class="top" id="nav"></nav>
   <h1>시장 진자는 지금 어디에 있나</h1>
   <p class="lead">공포와 탐욕 사이 진자의 위치. 주식 37.5% · 크레딧 37.5% · 공통(금리·유동성·경기) 25%. <span id="asof"></span></p>
   <div class="banner" id="demo" hidden>합성 데이터로 만든 시연 화면입니다. 실제 시장 값이 아닙니다.</div>
   <div class="tabs" id="tabs" role="tablist"></div>
+  <div class="layout"><div class="content">
 
   <section class="card">
     <h2>진자 위치</h2>
@@ -37,6 +38,12 @@
     <h2>진자 추이</h2>
     <p class="sub">파란 띠 = 공포 구간(20 이하), 빨간 띠 = 탐욕 구간(80 이상). 그래프를 누르면 크게 열리고 원하는 구간을 확대할 수 있습니다.</p>
     <div class="chart"><canvas id="cPend" role="img" aria-label="진자 백분위 추이"></canvas></div>
+  </section>
+
+  <section class="card">
+    <h2>시장 지수 <span class="pill">참고용 · 점수 미반영</span></h2>
+    <p class="sub">진자와 비교해 보기 위한 표입니다. 채권은 지수를 무료로 받을 곳이 없어 같은 지수를 따르는 ETF의 분배금 재투자 가격(총수익)을 씁니다. 줄을 누르면 오른쪽 비교 그래프에 올라갑니다.</p>
+    <div class="scroll"><table id="idx"></table></div>
   </section>
 
   <section class="card">
@@ -75,6 +82,20 @@
     </details>
   </section>
   <section class="card"><div class="small" id="failed"></div></section>
+  </div>
+  <aside class="cmp">
+    <section class="card">
+      <h2>두 지표 겹쳐 보기</h2>
+      <div class="pick">
+        <label><i style="background:var(--s1)"></i>첫 번째</label><select id="cmpA" aria-label="첫 번째 지표"></select>
+        <label><i style="background:var(--s2)"></i>두 번째</label><select id="cmpB" aria-label="두 번째 지표"></select>
+      </div>
+      <div class="zbtns" id="cmpP"><button data-y="5">5년</button><button data-y="10">10년</button><button data-y="20">20년</button><button data-y="0">전체</button></div>
+      <div class="chart"><canvas id="cCmp" role="img" aria-label="두 지표 겹쳐 보기"></canvas></div>
+      <p class="small" id="cmpNote"></p>
+    </section>
+  </aside>
+  </div>
 </main>
 <script src="assets/chart.umd.js"></script>
 <script src="assets/chartjs-plugin-zoom.min.js"></script>
@@ -105,6 +126,8 @@ RC.start("common.json", (m, d) => {
      <div class="hint">${RC.thermo(v).replace(/^[^<]*/, "")}</div></div>`).join("");
 
   RC.indicatorTable(document.getElementById("tbl"), x.indicators, s.dates);
+  indexTable(x.indices || []);
+  setupCompare(m, x, s.dates);
 
   const mc = document.getElementById("marksCard");
   mc.hidden = !x.marks?.length;
@@ -123,6 +146,85 @@ RC.start("common.json", (m, d) => {
       <td class="num">${r.mean == null ? "–" : (r.mean > 0 ? "+" : "") + RC.fmt(r.mean, 2)}</td>
       <td class="num">${r.widen_share == null ? "–" : r.widen_share + "%"}</td></tr>`).join("");
 });
+
+// ---------------------------------------------------------------- 시장 지수 표
+const pc = v => v == null ? "–" : (v > 0 ? "+" : "") + RC.fmt(v, 1) + "%";
+function indexTable(rows) {
+  const el = document.getElementById("idx");
+  const kinds = ["주식", "채권"];
+  el.innerHTML = `<tr><th>지수</th><th class="num">최근값</th><th class="num">1개월</th><th class="num">1년</th>
+    <th class="num hide-m">연초 대비</th><th class="num">고점 대비</th></tr>` +
+    kinds.map(k => `<tr class="idx-kind"><td colspan="6">${k}</td></tr>` + rows.filter(r => r.kind === k).map(r =>
+      `<tr class="idx" data-key="${r.key}" tabindex="0" title="비교 그래프에 올리기"><td>${r.name}<div class="small hide-m">${r.note} · ${r.source}</div></td>
+       <td class="num">${RC.fmt(r.value, 2)}<div class="small">${r.date}</div></td>
+       <td class="num">${pc(r.chg1m)}</td><td class="num">${pc(r.chg1y)}</td><td class="num hide-m">${pc(r.ytd)}</td>
+       <td class="num">${pc(r.dd)}<div class="small">고점 ${r.peak}</div></td></tr>`).join("")).join("");
+  const pick = tr => { document.getElementById("cmpB").value = "idx:" + tr.dataset.key; drawCompare();
+    if (innerWidth < 1200) document.querySelector("aside.cmp").scrollIntoView({ behavior: "smooth" }); };
+  el.onclick = e => { const tr = e.target.closest("tr.idx"); tr && pick(tr); };
+  el.onkeydown = e => { const tr = e.target.closest("tr.idx"); if (tr && e.key === "Enter") pick(tr); };
+}
+
+// ---------------------------------------------------------------- 두 지표 겹쳐 보기
+let creditData = null, CMP = { m: null, opts: [], dates: [], years: 10 };
+async function setupCompare(m, x, dates) {
+  if (!creditData) creditData = await fetch("data/credit.json").then(r => r.json()).catch(() => ({ markets: {} }));
+  const c = creditData.markets?.[m], s = x.series, opts = [];
+  const add = (group, id, label, data, unit = "", digits = 1) => data?.some(v => v != null) && opts.push({ group, id, label, data, unit, digits });
+  add("온도", "p:pend", "진자 (백분위)", s.pendulum);
+  add("온도", "p:credit", "크레딧 전용 온도", s.credit_own);
+  add("온도", "p:common", "공통 온도", s.common);
+  if (c) {
+    add("온도", "p:cpage", "크레딧 페이지 점수 (백분위)", c.series.page_pct);
+    Object.entries(c.series.blocks).forEach(([k, v]) => add("온도", "b:" + k, `크레딧 블록: ${k}`, v));
+  }
+  (x.indices || []).forEach(r => add(`시장 지수 · ${r.kind}`, "idx:" + r.key, r.name, r.hist, "", 2));
+  x.indicators.forEach(i => add("공통 지표 (값)", "i:" + i.key, i.name, i.hist.value, i.unit, 2));
+  c?.indicators.forEach(i => add("크레딧 지표 (값)", "i:" + i.key, i.name, i.hist.value, i.unit, 2));
+  CMP = { ...CMP, m, opts, dates };
+  const groups = [...new Set(opts.map(o => o.group))];
+  const html = groups.map(g => `<optgroup label="${g}">` + opts.filter(o => o.group === g)
+    .map(o => `<option value="${o.id}">${o.label}</option>`).join("") + `</optgroup>`).join("");
+  const A = document.getElementById("cmpA"), B = document.getElementById("cmpB");
+  A.innerHTML = B.innerHTML = html;
+  const saved = JSON.parse(localStorage.getItem("rc-cmp-" + m) || "null");
+  const has = id => opts.some(o => o.id === id);
+  A.value = saved && has(saved[0]) ? saved[0] : "p:pend";
+  B.value = saved && has(saved[1]) ? saved[1] : (m === "US" ? "idx:idx_spx" : "idx:idx_k200");
+  if (!B.value) B.selectedIndex = 1;
+  A.onchange = B.onchange = drawCompare;
+  document.getElementById("cmpP").onclick = e => { if (e.target.dataset.y != null) { CMP.years = +e.target.dataset.y; drawCompare(); } };
+  drawCompare();
+}
+function drawCompare() {
+  const A = document.getElementById("cmpA").value, B = document.getElementById("cmpB").value;
+  localStorage.setItem("rc-cmp-" + CMP.m, JSON.stringify([A, B]));
+  document.querySelectorAll("#cmpP button").forEach(b => b.setAttribute("aria-pressed", +b.dataset.y === CMP.years));
+  const sel = [A, B].map(id => CMP.opts.find(o => o.id === id)).filter(Boolean);
+  if (sel.length < 2) return;
+  const n = CMP.dates.length;
+  let lo = CMP.years ? Math.max(0, n - 12 * CMP.years) : 0;
+  // 두 선 중 하나라도 값이 있는 첫 달부터
+  while (lo < n && sel.every(o => o.data[lo] == null)) lo++;
+  const labels = CMP.dates.slice(lo);
+  const sets = sel.map((o, k) => {
+    const raw = o.data.slice(lo), v = raw.filter(x => x != null);
+    const mn = Math.min(...v), mx = Math.max(...v);
+    return { label: o.label, raw, unit: o.unit, digits: o.digits, color: RC.css(k ? "--s2" : "--s1"),
+             norm: raw.map(x => x == null ? null : mx > mn ? (x - mn) / (mx - mn) * 100 : 50) };
+  });
+  RC.overlay("cCmp", labels, sets);
+  // 겹치는 달의 상관계수
+  const pairs = labels.map((_, i) => [sets[0].raw[i], sets[1].raw[i]]).filter(p => p[0] != null && p[1] != null);
+  let note = "두 선의 단위가 달라 각각 이 기간의 최저=0, 최고=100으로 맞춰 겹쳤습니다. 실제 값은 그래프에 마우스를 올리거나 눌러서 보세요.";
+  if (pairs.length > 12) {
+    const mean = k => pairs.reduce((a, p) => a + p[k], 0) / pairs.length, ma = mean(0), mb = mean(1);
+    const cov = pairs.reduce((a, p) => a + (p[0] - ma) * (p[1] - mb), 0);
+    const sa = Math.sqrt(pairs.reduce((a, p) => a + (p[0] - ma) ** 2, 0)), sb = Math.sqrt(pairs.reduce((a, p) => a + (p[1] - mb) ** 2, 0));
+    note = `이 기간 상관계수 ${RC.fmt(cov / (sa * sb), 2)} (겹치는 ${pairs.length}개월, 월말 수준 기준). ` + note;
+  }
+  document.getElementById("cmpNote").textContent = note;
+}
 </script>
 </body>
 </html>

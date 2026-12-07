@@ -86,3 +86,18 @@ dialog#zoomDlg::backdrop { background: rgba(0,0,0,.45); }
 .calc { margin: 6px 0 4px; font-size: 13px; line-height: 1.6; }
 .calc b { font-weight: 600; }
 .calc ol { margin: 4px 0; padding-left: 20px; }
+.layout { display: block; }
+.idx-kind td { color: var(--muted); font-size: 12px; padding-top: 12px; border-bottom: 0; }
+tr.idx { cursor: pointer; }
+tr.idx:hover td { background: var(--grid); }
+.cmp select { width: 100%; font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); }
+.cmp .pick { display: grid; gap: 6px; margin: 8px 0; }
+.cmp .pick label { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.cmp .pick label i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; }
+.cmp .zbtns button[aria-pressed="true"] { background: var(--text); color: var(--card); border-color: var(--text); }
+.cmp .chart { height: 260px; }
+@media (min-width: 1200px) {
+  main.wide { max-width: 1480px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 12px; align-items: start; }
+  .layout aside { position: sticky; top: 12px; }
+}

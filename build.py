@@ -14,7 +14,8 @@ import pandas as pd
 
 from riskcycle import engine
 from riskcycle.registry import BLOCKS, GROUPS, REGISTRY
-from riskcycle.sources import load, redact
+from riskcycle.markets import INDICES
+from riskcycle.sources import load, monthly, naver_daily, redact, yahoo_daily
 
 ROOT = Path(__file__).parent
 START = "1980-01-01"
@@ -121,6 +122,41 @@ def indicator_rows(raw, temps, market, group, last):
     return rows
 
 
+
+def index_rows(index: pd.DatetimeIndex, is_demo: bool):
+    """시장 지수 참고표: 최근값, 1개월·1년·연초 대비, 고점 대비 하락률 + 월별 그래프용 값."""
+    out, failed = {"US": [], "KR": []}, []
+    rng = np.random.default_rng(7)
+    for x in INDICES:
+        try:
+            if is_demo:
+                d = pd.bdate_range("2000-01-03", "2026-11-30")
+                s = pd.Series(100 * np.exp(np.cumsum(rng.normal(0.0003, 0.01, len(d)))), index=d)
+            else:
+                s = yahoo_daily(x.symbol, x.adj) if x.source == "yahoo" else naver_daily(x.symbol)
+            s = s.dropna()
+            s = s[s.index <= pd.Timestamp.today()]
+            last, t = float(s.iloc[-1]), s.index[-1]
+            def back(off):
+                p = s[s.index <= t - off]
+                return None if p.empty else round((last / float(p.iloc[-1]) - 1) * 100, 1)
+            ytd = s[s.index < pd.Timestamp(t.year, 1, 1)]
+            peak_t = s.idxmax()
+            m = monthly(s).reindex(index)
+            out[x.market].append({
+                "key": x.key, "name": x.name, "kind": x.kind, "note": x.note,
+                "source": f"{'Yahoo Finance' if x.source == 'yahoo' else '네이버 금융'} {x.symbol}",
+                "value": round(last, 2), "date": f"{t:%Y-%m-%d}", "start": f"{s.index[0]:%Y-%m}",
+                "chg1m": back(pd.DateOffset(months=1)), "chg1y": back(pd.DateOffset(years=1)),
+                "ytd": None if ytd.empty else round((last / float(ytd.iloc[-1]) - 1) * 100, 1),
+                "dd": round((last / float(s.max()) - 1) * 100, 1), "peak": f"{peak_t:%Y-%m-%d}",
+                "hist": r(m, 2),
+            })
+        except Exception as e:  # 지수 하나가 실패해도 나머지는 계속
+            failed.append(f"{x.market} {x.name}: {redact(str(e))}")
+    return out, failed
+
+
 def main():
     is_demo = "--demo" in sys.argv
     out_dir = Path(sys.argv[sys.argv.index("--out") + 1]) if "--out" in sys.argv else ROOT / "docs" / "data"
@@ -128,6 +164,9 @@ def main():
     dates = [f"{d:%Y-%m}" for d in raw.index]
     head = {"generated": f"{pd.Timestamp.today():%Y-%m-%d}", "demo": is_demo, "failed": failed}
     common_js, credit_js, equity_js = dict(head, markets={}), dict(head, markets={}), dict(head, markets={}, ready=False)
+
+    idx_rows, idx_failed = index_rows(raw.index, is_demo)
+    common_js["failed"] = common_js["failed"] + idx_failed
 
     for m in ["US", "KR"]:
         if not any(i.market == m and i.key in raw for i in REGISTRY):
@@ -155,6 +194,7 @@ def main():
             "marks": engine.marks_check(pend["pct"], {g: res[g]["own"] for g in pend["parts"]}) if m == "US" else [],
             "forward": engine.forward_by_stage(pend["pct"], rep) if rep is not None else [],
             "forward_name": rep_name,
+            "indices": idx_rows.get(m, []),
         }
         if cr:
             page_pct = engine.expanding_pct(cr["page"], min_n=36)
@@ -177,6 +217,7 @@ def main():
         (out_dir / f"{name}.json").write_text(json.dumps(js, ensure_ascii=False, separators=(",", ":")))
     summary = {m: (v["pendulum"]["stage"], v["pendulum"]["pct"]) for m, v in common_js["markets"].items()}
     print("pendulum:", summary)
+    failed = common_js["failed"]
     print("failed:", len(failed))
     for f in failed:
         print("  -", f)

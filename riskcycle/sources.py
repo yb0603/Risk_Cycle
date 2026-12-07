@@ -9,6 +9,7 @@ import io
 import json
 import os
 import re
+import time
 from pathlib import Path
 
 import pandas as pd
@@ -32,13 +33,25 @@ def monthly(s: pd.Series) -> pd.Series:
     return s.dropna().resample("ME").last().ffill(limit=FFILL)
 
 
-def _get(url: str, name: str) -> str:
+UA = {"User-Agent": "Mozilla/5.0 (risk-cycle personal dashboard)"}
+
+
+def _get(url: str, name: str, headers: dict | None = None) -> str:
     CACHE.mkdir(parents=True, exist_ok=True)
     path = CACHE / name
     if not path.exists():
-        r = requests.get(url, timeout=90)
-        r.raise_for_status()
-        path.write_text(r.text)
+        last = None
+        for wait in (0, 5, 20):  # 일시적인 지연·차단에 대비해 두 번 더 시도
+            time.sleep(wait)
+            try:
+                r = requests.get(url, timeout=90, headers=headers)
+                r.raise_for_status()
+                path.write_text(r.text)
+                break
+            except requests.RequestException as e:
+                last = e
+        else:
+            raise last
     return path.read_text()
 
 
@@ -124,6 +137,26 @@ def bis_credit(cty):
     df = pd.read_csv(io.StringIO(_get(BIS.format(cty=cty), f"bis_tc_{cty}.csv")))
     idx = pd.PeriodIndex(df["TIME_PERIOD"], freq="Q").to_timestamp(how="end").normalize()
     return monthly(pd.Series(df["OBS_VALUE"].astype(float).values, index=idx).sort_index())
+
+
+# ---------------------------------------------------------------- 시장 지수 (참고용, 점수 미반영)
+def yahoo_daily(sym: str, adj: bool = False) -> pd.Series:
+    """Yahoo Finance 일별 종가. adj=True 면 분배금 재투자 반영 가격(총수익)."""
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?range=max&interval=1d"
+    res = json.loads(_get(url, f"yahoo_{sym}.json", UA))["chart"]["result"][0]
+    ind = res["indicators"]
+    v = ind["adjclose"][0]["adjclose"] if adj and ind.get("adjclose") else ind["quote"][0]["close"]
+    idx = pd.to_datetime(res["timestamp"], unit="s") + pd.Timedelta(hours=9 if sym.endswith(".KS") else 0)
+    return pd.Series(v, index=idx.normalize(), dtype=float).dropna().groupby(level=0).last()
+
+
+def naver_daily(sym: str) -> pd.Series:
+    """네이버 금융 지수 일별 종가 (KOSPI200 등)."""
+    url = (f"https://api.finance.naver.com/siseJson.naver?symbol={sym}&requestType=1"
+           f"&startTime=19900101&endTime={pd.Timestamp.today():%Y%m%d}&timeframe=day")
+    rows = [l.strip().rstrip(",") for l in _get(url, f"naver_{sym}.txt", UA).splitlines() if l.strip().startswith('["')]
+    data = [json.loads(l.replace("'", '"')) for l in rows]
+    return pd.Series([d[4] for d in data], index=pd.to_datetime([d[0] for d in data]), dtype=float)
 
 
 FUNCS = {f.__name__: f for f in [fred, fred_diff, fred_ratio, fred_pct, fred_chg,
