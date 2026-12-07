@@ -102,7 +102,7 @@ RC.start("common.json", (m, d) => {
     `<div class="tile"><div class="label">${k}</div><div class="value">${RC.fmt(v)}</div>
      <div class="hint">${RC.thermo(v).replace(/^[^<]*/, "")}</div></div>`).join("");
 
-  RC.indicatorTable(document.getElementById("tbl"), x.indicators);
+  RC.indicatorTable(document.getElementById("tbl"), x.indicators, s.dates);
 
   const mc = document.getElementById("marksCard");
   mc.hidden = !x.marks?.length;

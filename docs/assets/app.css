@@ -65,3 +65,12 @@ details summary { cursor: pointer; }
   .hide-m { display: none; }
 }
 td.num { white-space: nowrap; }
+tr.ind { cursor: pointer; }
+tr.ind:hover td { background: var(--grid); }
+tr.ind .caret { display: inline-block; color: var(--muted); transition: transform .15s; }
+tr.ind[aria-expanded="true"] .caret { transform: rotate(90deg); }
+tr.detail > td { background: var(--bg); padding: 10px; }
+.dlabel { font-size: 12px; color: var(--muted); margin: 6px 0 2px; }
+.g2e { grid-template-columns: 1fr 1fr; }
+.only-m { display: none; }
+@media (max-width: 760px) { .g2e { grid-template-columns: 1fr; } .only-m { display: block; } }

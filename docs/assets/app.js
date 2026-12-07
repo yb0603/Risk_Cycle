@@ -67,16 +67,39 @@ const RC = (() => {
   function lineChart(id, labels, data, label, color) {
     const o = base();
     o.plugins.tooltip.callbacks.label = c => `${label} ${fmt(c.parsed.y, 2)}`;
-    draw(id, { type: "line", options: o, data: { labels, datasets: [{ data, label, borderColor: color, borderWidth: 1.5 }] } });
+    draw(id, { type: "line", options: o, data: { labels, datasets: [{ data, label, borderColor: color, borderWidth: 1.5, spanGaps: true }] } });
   }
 
-  function indicatorTable(el, rows) {
-    el.innerHTML = `<tr><th>지표</th><th class="hide-m">블록</th><th class="num">최근값</th><th class="num">온도</th></tr>` +
-      rows.map(i => `<tr><td>${i.name}${i.score ? "" : ' <span class="pill">표시만</span>'}
+  // 지표 표: 행을 누르면 그 아래에 값·온도 추이 그래프가 열린다
+  function indicatorTable(el, rows, dates = []) {
+    el.innerHTML = `<tr><th>지표 <span class="small">(눌러서 추이 보기)</span></th><th class="hide-m">블록</th><th class="num">최근값</th><th class="num">온도</th></tr>` +
+      rows.map((i, n) => `<tr class="ind" data-n="${n}" tabindex="0" aria-expanded="false"><td><span class="caret">▸</span> ${i.name}${i.score ? "" : ' <span class="pill">표시만</span>'}
           <div class="small hide-m">${i.why} · ${i.source}</div></td>
         <td class="hide-m">${i.block}</td>
         <td class="num">${fmt(i.value, 2)} ${i.unit}<div class="small">${i.date}</div></td>
         <td class="num">${i.score ? thermo(i.temp) : "–"}</td></tr>`).join("");
+    const toggle = tr => {
+      const open = tr.getAttribute("aria-expanded") === "true";
+      tr.setAttribute("aria-expanded", !open);
+      if (open) { tr.nextElementSibling?.classList.contains("detail") && tr.nextElementSibling.remove(); return; }
+      const i = rows[+tr.dataset.n], h = i.hist || {}, id = `${el.id}-${i.key}`;
+      const first = (h.value || []).findIndex(v => v != null);
+      if (first < 0) return;
+      const lab = dates.slice(first), val = h.value.slice(first), tmp = (h.temp || []).slice(first);
+      const hasT = i.score && tmp.some(v => v != null);
+      const d = document.createElement("tr");
+      d.className = "detail";
+      d.innerHTML = `<td colspan="4"><div class="small only-m">${i.why} · ${i.source}</div>
+        <div class="grid ${hasT ? "g2e" : ""}">
+          <div><div class="dlabel">값 (${i.unit || "원 단위"})</div><div class="chart sm"><canvas id="${id}-v" role="img" aria-label="${i.name} 값 추이"></canvas></div></div>
+          ${hasT ? `<div><div class="dlabel">온도 (0–100, ${i.hot > 0 ? "값이 높을수록" : "값이 낮을수록"} 탐욕)</div><div class="chart sm"><canvas id="${id}-t" role="img" aria-label="${i.name} 온도 추이"></canvas></div></div>` : ""}
+        </div></td>`;
+      tr.after(d);
+      lineChart(`${id}-v`, lab, val, i.unit || "값", css("--s1"));
+      if (hasT) tempChart(`${id}-t`, lab, [{ data: tmp, label: "온도", borderColor: css("--text"), borderWidth: 1.5 }]);
+    };
+    el.onclick = e => { const tr = e.target.closest("tr.ind"); tr && toggle(tr); };
+    el.onkeydown = e => { const tr = e.target.closest("tr.ind"); if (tr && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggle(tr); } };
   }
 
   async function start(file, render) {

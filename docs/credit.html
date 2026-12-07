@@ -94,7 +94,7 @@ RC.start("credit.json", (m, d) => {
 
   document.getElementById("repName").textContent = `대표 스프레드 · ${s.rep_name}`;
   RC.lineChart("cRep", s.dates, s.rep, "스프레드", RC.css("--s1"));
-  RC.indicatorTable(document.getElementById("tbl"), x.indicators);
+  RC.indicatorTable(document.getElementById("tbl"), x.indicators, s.dates);
 });
 </script>
 </body>

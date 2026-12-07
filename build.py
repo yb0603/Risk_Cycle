@@ -62,7 +62,9 @@ def indicator_rows(raw, temps, market, group, last):
         rows.append({"key": i.key, "name": i.name, "block": BLOCKS[group][i.block], "unit": i.unit,
                      "value": round(float(s.iloc[-1]), 2), "date": last.get(i.key, f"{s.index[-1]:%Y-%m}"),
                      "temp": None if t.empty else round(float(t.iloc[-1])), "score": i.score,
-                     "why": i.why, "source": i.source, "status": i.status, "hot": i.hot})
+                     "why": i.why, "source": i.source, "status": i.status, "hot": i.hot,
+                     # 상세 보기 그래프용: series.dates 와 같은 길이
+                     "hist": {"value": r(raw[i.key], 3), "temp": r(temps[i.key], 0) if i.key in temps else []}})
     return rows
 
 
