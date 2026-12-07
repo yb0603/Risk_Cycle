@@ -101,3 +101,7 @@ tr.idx:hover td { background: var(--grid); }
   .layout { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 12px; align-items: start; }
   .layout aside { position: sticky; top: 12px; }
 }
+.h3 { font-size: 14px; margin: 18px 0 4px; }
+.h4 { font-size: 13px; margin: 12px 0 2px; color: var(--muted); font-weight: 600; }
+#tmT button[aria-pressed="true"] { background: var(--text); color: var(--card); border-color: var(--text); }
+tr.base td { border-top: 1px solid var(--border); color: var(--muted); }

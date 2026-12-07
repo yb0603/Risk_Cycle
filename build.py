@@ -12,10 +12,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from riskcycle import engine
+from riskcycle import engine, timing
 from riskcycle.registry import BLOCKS, GROUPS, REGISTRY
 from riskcycle.markets import INDICES
-from riskcycle.sources import FFILL as sources_ffill, load, monthly, naver_daily, redact, yahoo_daily
+from riskcycle.sources import FFILL as sources_ffill, ecos, fred, load, monthly, naver_daily, redact, yahoo_daily
 
 ROOT = Path(__file__).parent
 START = "1980-01-01"
@@ -131,7 +131,7 @@ def indicator_rows(raw, temps, market, group, last):
 
 def index_rows(index: pd.DatetimeIndex, is_demo: bool):
     """시장 지수 참고표: 최근값, 1개월·1년·연초 대비, 고점 대비 하락률 + 월별 그래프용 값."""
-    out, failed = {"US": [], "KR": []}, []
+    out, failed, series = {"US": [], "KR": []}, [], {}
     rng = np.random.default_rng(7)
     for x in INDICES:
         try:
@@ -149,6 +149,7 @@ def index_rows(index: pd.DatetimeIndex, is_demo: bool):
             ytd = s[s.index < pd.Timestamp(t.year, 1, 1)]
             peak_t = s.idxmax()
             m = monthly(s).reindex(index)
+            series[x.key] = monthly(s)
             out[x.market].append({
                 "key": x.key, "name": x.name, "kind": x.kind, "note": x.note,
                 "source": f"{'Yahoo Finance' if x.source == 'yahoo' else '네이버 금융'} {x.symbol}",
@@ -160,7 +161,32 @@ def index_rows(index: pd.DatetimeIndex, is_demo: bool):
             })
         except Exception as e:  # 지수 하나가 실패해도 나머지는 계속
             failed.append(f"{x.market} {x.name}: {redact(str(e))}")
-    return out, failed
+    return out, failed, series
+
+
+
+def timing_targets(m: str, raw: pd.DataFrame, idx_series: dict, rep, is_demo: bool, failed: list) -> dict:
+    """진입 타이밍 분석 대상: 주가지수(수익률), 10년 국채 금리(변화), 대표 스프레드(변화)."""
+    t = {}
+    def add(key, name, kind, unit, fn):
+        try:
+            s = fn()
+            if s is not None and s.dropna().size > 60:
+                s.index = s.index.normalize()
+                t[key] = {"key": key, "name": name, "kind": kind, "unit": unit, "series": s.dropna()}
+        except Exception as e:
+            failed.append(f"{m} 타이밍 {name}: {redact(str(e))}")
+    rng = np.random.default_rng(11 if m == "US" else 12)
+    fake = lambda mu, sd: pd.Series(np.cumsum(rng.normal(mu, sd, len(raw.index))), index=raw.index)
+    if m == "US":
+        add("eq", "S&P 500", "ret", "%", lambda: np.exp(fake(.006, .045)) * 100 if is_demo else idx_series.get("idx_spx"))
+        add("rate", "미국 10년 국채 금리", "chg", "%p", lambda: fake(0, .2) + 4 if is_demo else fred("DGS10"))
+        add("spread", "Baa − 10년 국채 스프레드", "chg", "%p", lambda: rep)
+    else:
+        add("eq", "코스피", "ret", "%", lambda: np.exp(fake(.005, .06)) * 100 if is_demo else ecos(("802Y001", "D", "0001000")))
+        add("rate", "국고채 10년 금리", "chg", "%p", lambda: fake(0, .2) + 3 if is_demo else ecos(("817Y002", "D", "010220000")))
+        add("spread", "회사채 AA- 3년 − 국고 3년", "chg", "%p", lambda: rep)
+    return t
 
 
 def main():
@@ -171,7 +197,7 @@ def main():
     head = {"generated": f"{pd.Timestamp.today():%Y-%m-%d}", "demo": is_demo, "failed": failed}
     common_js, credit_js, equity_js = dict(head, markets={}), dict(head, markets={}), dict(head, markets={}, ready=False)
 
-    idx_rows, idx_failed = index_rows(raw.index, is_demo)
+    idx_rows, idx_failed, idx_series = index_rows(raw.index, is_demo)
     common_js["failed"] = common_js["failed"] + idx_failed
 
     for m in ["US", "KR"]:
@@ -201,6 +227,7 @@ def main():
             "forward": engine.forward_by_stage(pend["pct"], rep) if rep is not None else [],
             "forward_name": rep_name,
             "indices": idx_rows.get(m, []),
+            "timing": timing.analyze(pend["pct"], timing_targets(m, raw, idx_series, rep, is_demo, common_js["failed"])),
         }
         if cr:
             page_pct = engine.expanding_pct(cr["page"], min_n=36)

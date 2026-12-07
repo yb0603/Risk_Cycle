@@ -63,10 +63,27 @@
     <div class="scroll"><table id="marks"></table></div>
   </section>
 
-  <section class="card">
-    <h2>단계별 이후 12개월 스프레드 변화</h2>
-    <p class="sub" id="fwdName"></p>
-    <div class="scroll"><table id="fwd"></table></div>
+  <section class="card" id="timing">
+    <h2>진입 타이밍 분석 <span class="pill">과거 검증 · 참고용</span></h2>
+    <p class="sub">진자가 어느 단계였을 때 그 뒤 주가지수·금리·스프레드가 어떻게 움직였는지 봅니다. 진자는 매달 그 시점까지의 데이터만으로 계산한 값이라, '그때 이 숫자를 봤다면'을 그대로 확인할 수 있습니다.</p>
+    <div class="zbtns" id="tmT"></div>
+
+    <h3 class="h3">① 진자 단계별 이후 변화</h3>
+    <p class="small" id="tmFwdNote"></p>
+    <div class="scroll"><table id="tmFwd"></table></div>
+
+    <h3 class="h3">② 시차 상관: 진자가 몇 개월 앞을 말해 주나</h3>
+    <p class="small">진자 수준과 '이후 k개월 누적 변화'의 상관계수입니다. 주가지수 선이 0보다 아래면 '탐욕일수록 이후 수익률이 낮았다'는 뜻이고, 선이 가장 깊은 곳이 진자가 가장 잘 맞았던 시차입니다. 스프레드 선이 0보다 위면 '탐욕일수록 이후 스프레드가 벌어졌다'는 뜻입니다.</p>
+    <div class="chart sm"><canvas id="cLag" role="img" aria-label="시차별 상관계수"></canvas></div>
+
+    <h3 class="h3">③ 꺾임·반등 신호 사례</h3>
+    <p class="small" id="tmRule"></p>
+    <div class="tile" id="tmNow" style="margin:8px 0"></div>
+    <h4 class="h4">탐욕 꺾임 (수비 신호 후보)</h4>
+    <div class="scroll"><table id="tmTop"></table></div>
+    <h4 class="h4">공포 반등 (진입 신호 후보)</h4>
+    <div class="scroll"><table id="tmBot"></table></div>
+    <p class="small" style="margin-top:10px"><b>주의:</b> 신호 사례가 몇 건 안 되고, 같은 국면의 달들은 서로 겹칩니다('구간' 수가 실제로 독립적인 사례 수에 가깝습니다). 구간이 5개 미만인 칸은 우연일 가능성이 큽니다. 규칙의 숫자(80, 20포인트, 3개월)를 결과에 맞춰 바꾸면 과거에만 잘 맞는 규칙이 되므로, 이 값은 미리 정해 두고 고치지 않았습니다.</p>
   </section>
 
   <section class="card">
@@ -138,14 +155,72 @@ RC.start("common.json", (m, d) => {
       <td class="num hide-m">${RC.fmt(r.parts?.credit)}</td><td class="num hide-m">${RC.fmt(r.parts?.common)}</td>
       <td><span class="pill">${r.verdict}</span></td></tr>`).join("");
 
-  document.getElementById("fwdName").textContent =
-    `대표 스프레드: ${x.forward_name}. +는 이후 스프레드 확대(위험 회피), −는 축소. 공포 단계 뒤에 축소가 많아야 진입 신호로서 의미가 있습니다.`;
-  document.getElementById("fwd").innerHTML =
-    `<tr><th>단계</th><th class="num">해당 개월</th><th class="num">평균 변화(%p)</th><th class="num">확대 비율</th></tr>` +
-    x.forward.map(r => `<tr><td>${r.stage}</td><td class="num">${r.months}</td>
-      <td class="num">${r.mean == null ? "–" : (r.mean > 0 ? "+" : "") + RC.fmt(r.mean, 2)}</td>
-      <td class="num">${r.widen_share == null ? "–" : r.widen_share + "%"}</td></tr>`).join("");
+  renderTiming(x.timing, p, s);
 });
+
+// ---------------------------------------------------------------- 진입 타이밍
+let TM = { key: "eq" };
+const sg = (v, d = 1) => v == null ? "–" : (v > 0 ? "+" : "") + RC.fmt(v, d);
+function renderTiming(t, p, s) {
+  const card = document.getElementById("timing");
+  card.hidden = !t || !t.targets?.length;
+  if (card.hidden) return;
+  if (!t.targets.some(x => x.key === TM.key)) TM.key = t.targets[0].key;
+  const bt = document.getElementById("tmT");
+  bt.innerHTML = t.targets.map(x => `<button data-k="${x.key}" aria-pressed="${x.key === TM.key}">${x.name}</button>`).join("");
+  bt.onclick = e => { if (e.target.dataset.k) { TM.key = e.target.dataset.k; renderTiming(t, p, s); } };
+
+  // ① 단계별 이후 변화
+  const tg = t.targets.find(x => x.key === TM.key), isRet = tg.kind === "ret";
+  document.getElementById("tmFwdNote").textContent = isRet
+    ? `칸 = 이후 평균 수익률(중앙값) · 오른 비율. 진자 계산이 가능한 ${t.p_start} 이후 매달을 한 표본으로 셉니다.`
+    : `칸 = 이후 평균 변화 %p(중앙값) · 오른(벌어진) 비율. 진자 계산이 가능한 ${t.p_start} 이후 매달을 한 표본으로 셉니다.`;
+  const cell = c => c ? `${sg(c.mean, 2)}${tg.unit} <span class="small">(${sg(c.median, 2)})</span><div class="small">${TM.key === "spread" ? "확대" : "상승"} ${c.up}%</div>` : "–";
+  document.getElementById("tmFwd").innerHTML =
+    `<tr><th>진자 단계</th>${t.horizons.map(h => `<th class="num">${h}개월 뒤</th>`).join("")}<th class="num">표본(월)</th><th class="num">구간</th></tr>` +
+    t.forward[TM.key].map(r => `<tr${r.stage === p.stage ? ' style="font-weight:650"' : ""}${r.stage === "전체 평균" ? ' class="base"' : ""}>
+      <td>${r.stage === p.stage ? "▶ " : ""}${r.stage}${r.stage !== "전체 평균" && r.episodes < 5 ? ' <span class="pill">표본 적음</span>' : ""}</td>
+      ${t.horizons.map(h => `<td class="num">${cell(r["h" + h])}</td>`).join("")}
+      <td class="num">${r.h3?.n ?? "–"}</td><td class="num">${r.stage === "전체 평균" ? "" : r.episodes}</td></tr>`).join("");
+
+  // ② 시차 상관
+  const cols = ["--s1", "--s2", "--s3"];
+  RC.multiLine("cLag", t.lags.map(String), t.targets.map((x, k) => ({ label: x.name, data: t.lagcorr[x.key], borderColor: RC.css(cols[k]) })), -1, 1, "개월 뒤까지의 누적 변화");
+
+  // ③ 신호 사례
+  const R = t.rules;
+  document.getElementById("tmRule").textContent =
+    `탐욕 꺾임 = 최근 ${R.top.window}개월 안에 진자가 ${R.top.from} 이상이었다가 그 고점보다 ${R.top.drop}포인트 이상 떨어진 첫 달. ` +
+    `공포 반등 = 최근 ${R.bottom.window}개월 안에 ${R.bottom.from} 이하였다가 그 저점보다 ${R.bottom.rise}포인트 이상 오른 첫 달. 같은 종류 신호는 ${R.cooldown}개월 안에 다시 세지 않습니다.`;
+  // 지금 신호가 켜져 있는지
+  const pv = s.pendulum.filter(v => v != null), last = pv.slice(-(R.top.window + 1)), cur = pv[pv.length - 1];
+  const hi = Math.max(...last), lo = Math.min(...last);
+  let now = `지금 진자 ${RC.fmt(cur, 1)} · 최근 ${R.top.window}개월 범위 ${RC.fmt(lo, 0)}–${RC.fmt(hi, 0)}. `;
+  if (hi >= R.top.from && cur <= hi - R.top.drop) now += "탐욕 꺾임 신호가 켜져 있습니다.";
+  else if (lo <= R.bottom.from && cur >= lo + R.bottom.rise) now += "공포 반등 신호가 켜져 있습니다.";
+  else if (hi >= R.top.from) now += `탐욕 구간입니다. ${RC.fmt(hi - R.top.drop, 0)} 아래로 내려가면 꺾임 신호가 켜집니다.`;
+  else if (lo <= R.bottom.from) now += `공포 구간입니다. ${RC.fmt(lo + R.bottom.rise, 0)} 위로 올라가면 반등 신호가 켜집니다.`;
+  else now += "켜진 신호가 없습니다.";
+  document.getElementById("tmNow").textContent = now;
+
+  const eqName = t.targets.find(x => x.kind === "ret")?.name || "주가지수";
+  const others = t.targets.filter(x => x.kind === "chg");
+  const evTable = (id, rows, top) => {
+    const el = document.getElementById(id);
+    if (!rows?.length) { el.innerHTML = `<tr><td class="small">과거에 이 신호가 난 적이 없습니다.</td></tr>`; return; }
+    const mean = k => { const v = rows.map(r => r[k]).filter(v => v != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    el.innerHTML = `<tr><th>신호 월</th><th class="num">진자</th><th class="num">${eqName}<br>12개월 뒤</th>
+      <th class="num">24개월 안<br>최대 낙폭</th><th class="num">바닥까지</th>${others.map(o => `<th class="num hide-m">${o.name}<br>12개월 변화</th>`).join("")}</tr>` +
+      rows.map(r => `<tr><td>${r.date}</td><td class="num">${RC.fmt(r.p_ref, 0)} → ${RC.fmt(r.p, 0)}</td>
+        <td class="num">${sg(r.ret12)}%</td><td class="num">${r.mdd24 == null ? "–" : RC.fmt(r.mdd24, 1) + "%"}${r.complete === false ? '<div class="small">진행 중</div>' : ""}</td>
+        <td class="num">${r.trough_m == null ? "–" : r.trough_m + "개월"}</td>
+        ${others.map(o => `<td class="num hide-m">${sg(r[o.key], 2)}%p</td>`).join("")}</tr>`).join("") +
+      `<tr class="base"><td>평균 (${rows.length}건)</td><td></td><td class="num">${sg(mean("ret12"))}%</td><td class="num">${RC.fmt(mean("mdd24"), 1)}%</td>
+        <td class="num">${RC.fmt(mean("trough_m"), 0)}개월</td>${others.map(o => `<td class="num hide-m">${sg(mean(o.key), 2)}%p</td>`).join("")}</tr>`;
+  };
+  evTable("tmTop", t.events.top, true);
+  evTable("tmBot", t.events.bottom, false);
+}
 
 // ---------------------------------------------------------------- 시장 지수 표
 const pc = v => v == null ? "–" : Math.abs(v) < 0.05 ? "0.0%" : (v > 0 ? "+" : "") + RC.fmt(v, 1) + "%";

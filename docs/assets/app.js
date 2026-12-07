@@ -190,5 +190,20 @@ const RC = (() => {
       label: x.label, data: x.norm, raw: x.raw, unit: x.unit, digits: x.digits, borderColor: x.color, borderWidth: 2, spanGaps: true })) } });
   }
 
-  return { overlay, css, fmt, meter, thermo, tempChart, lineChart, indicatorTable, start, stageClass };
+  // 여러 선, 축 범위 지정 (예: 상관계수 −1~1). x 라벨이 날짜가 아닐 때 사용
+  function multiLine(id, labels, sets, yMin, yMax, xTitle) {
+    const o = base();
+    o.scales.x.ticks.callback = function (v) { return this.getLabelForValue(v); };
+    o.scales.x.ticks.maxTicksLimit = 12;
+    o.scales.x.title = { display: !!xTitle, text: xTitle, color: css("--muted") };
+    o.scales.y.min = yMin; o.scales.y.max = yMax;
+    o.scales.y.grid.color = c => c.tick.value === 0 ? css("--muted") : css("--grid");
+    o.plugins.legend = { display: true, position: "top", align: "start", labels: { color: css("--text"), boxWidth: 14, boxHeight: 2 } };
+    o.plugins.tooltip.callbacks.title = c => `${c[0].label}개월 뒤`;
+    o.plugins.tooltip.callbacks.label = c => `${c.dataset.label} ${fmt(c.parsed.y, 2)}`;
+    o.elements.point.radius = 2;
+    draw(id, { type: "line", options: o, data: { labels, datasets: sets.map(x => ({ ...x, borderWidth: 2, spanGaps: true })) } });
+  }
+
+  return { overlay, multiLine, css, fmt, meter, thermo, tempChart, lineChart, indicatorTable, start, stageClass };
 })();
