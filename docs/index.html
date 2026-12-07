@@ -175,12 +175,12 @@ function renderTiming(t, p, s) {
   document.getElementById("tmFwdNote").textContent = isRet
     ? `칸 = 이후 평균 수익률(중앙값) · 오른 비율. 진자 계산이 가능한 ${t.p_start} 이후 매달을 한 표본으로 셉니다.`
     : `칸 = 이후 평균 변화 %p(중앙값) · 오른(벌어진) 비율. 진자 계산이 가능한 ${t.p_start} 이후 매달을 한 표본으로 셉니다.`;
-  const cell = c => c ? `${sg(c.mean, 2)}${tg.unit} <span class="small">(${sg(c.median, 2)})</span><div class="small">${TM.key === "spread" ? "확대" : "상승"} ${c.up}%</div>` : "–";
+  const cell = c => c ? `${sg(c.mean, 2)}${tg.unit} <span class="small hide-m">(${sg(c.median, 2)})</span><div class="small">${TM.key === "spread" ? "확대" : "상승"} ${c.up}%</div>` : "–";
   document.getElementById("tmFwd").innerHTML =
-    `<tr><th>진자 단계</th>${t.horizons.map(h => `<th class="num">${h}개월 뒤</th>`).join("")}<th class="num">표본(월)</th><th class="num">구간</th></tr>` +
+    `<tr><th>진자 단계</th>${t.horizons.map(h => `<th class="num${h === 3 ? " hide-m" : ""}">${h}개월 뒤</th>`).join("")}<th class="num">표본(월)</th><th class="num">구간</th></tr>` +
     t.forward[TM.key].map(r => `<tr${r.stage === p.stage ? ' style="font-weight:650"' : ""}${r.stage === "전체 평균" ? ' class="base"' : ""}>
       <td>${r.stage === p.stage ? "▶ " : ""}${r.stage}${r.stage !== "전체 평균" && r.episodes < 5 ? ' <span class="pill">표본 적음</span>' : ""}</td>
-      ${t.horizons.map(h => `<td class="num">${cell(r["h" + h])}</td>`).join("")}
+      ${t.horizons.map(h => `<td class="num${h === 3 ? " hide-m" : ""}">${cell(r["h" + h])}</td>`).join("")}
       <td class="num">${r.h3?.n ?? "–"}</td><td class="num">${r.stage === "전체 평균" ? "" : r.episodes}</td></tr>`).join("");
 
   // ② 시차 상관
