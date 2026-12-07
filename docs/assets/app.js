@@ -31,7 +31,7 @@ const RC = (() => {
     plugins: { legend: { display: false }, tooltip: { callbacks: {} } },
     scales: {
       x: { ticks: { color: css("--muted"), maxTicksLimit: innerWidth < 760 ? 4 : 8, maxRotation: 0,
-                    callback(v) { const l = this.getLabelForValue(v); return this.chart.data.labels.length < 60 ? l : l.slice(0, 4); } }, grid: { display: false } },
+                    callback(v) { const l = this.getLabelForValue(v); return (this.max - this.min) < 60 ? l : l.slice(0, 4); } }, grid: { display: false } },
       y: { ticks: { color: css("--muted") }, grid: { color: css("--grid") } },
     },
     elements: { point: { radius: 0, hoverRadius: 4 }, line: { borderWidth: 2, tension: 0 } },
@@ -53,7 +53,57 @@ const RC = (() => {
     },
   };
 
-  function draw(id, cfg) { charts[id]?.destroy(); charts[id] = new Chart(document.getElementById(id), cfg); }
+  function draw(id, cfg) {
+    charts[id]?.destroy();
+    const el = document.getElementById(id);
+    charts[id] = new Chart(el, cfg);
+    el.classList.add("zoomable"); el.title = "누르면 크게 보기";
+    el.onclick = () => openZoom(cfg, el.getAttribute("aria-label") || "");
+  }
+
+  // ---------------------------------------------------------------- 크게 보기 + 구간 확대
+  let big = null;
+  function openZoom(cfg, title) {
+    let dlg = document.getElementById("zoomDlg");
+    if (!dlg) {
+      dlg = document.createElement("dialog");
+      dlg.id = "zoomDlg";
+      dlg.innerHTML = `<div class="zhead"><b id="zTitle"></b><button class="zclose" aria-label="닫기">✕</button></div>
+        <div class="zbtns"><button data-y="5">5년</button><button data-y="10">10년</button><button data-y="20">20년</button><button data-y="0">전체</button></div>
+        <div class="zchart"><canvas id="zCanvas"></canvas></div>
+        <p class="small" id="zHelp"></p>`;
+      document.body.append(dlg);
+      dlg.querySelector(".zclose").onclick = () => dlg.close();
+      dlg.addEventListener("click", e => { if (e.target === dlg) dlg.close(); });
+      dlg.addEventListener("close", () => { big?.destroy(); big = null; });
+      dlg.querySelector(".zbtns").onclick = e => {
+        const y = e.target.dataset.y; if (y == null || !big) return;
+        const n = big.data.labels.length;
+        if (+y === 0) big.resetZoom(); else big.zoomScale("x", { min: Math.max(0, n - 12 * y), max: n - 1 }, "default");
+      };
+    }
+    const touch = matchMedia("(pointer: coarse)").matches;
+    dlg.querySelector("#zTitle").textContent = title;
+    dlg.querySelector("#zHelp").textContent = touch
+      ? "두 손가락으로 벌리면 확대, 한 손가락으로 끌면 좌우 이동. 위 버튼으로 기간 선택."
+      : "보고 싶은 구간을 마우스로 끌어 선택하면 확대. 휠로 확대·축소, Shift+끌기로 좌우 이동. 위 버튼으로 기간 선택.";
+    dlg.showModal();
+    const o = base();
+    o.scales.x.ticks.maxTicksLimit = innerWidth < 760 ? 5 : 12;
+    o.scales.y = { ...o.scales.y, ...cfg.options.scales.y };
+    o.plugins.legend = cfg.options.plugins.legend;
+    o.plugins.tooltip = cfg.options.plugins.tooltip;
+    o.plugins.zoom = {
+      limits: { x: { minRange: 6 } },
+      zoom: { mode: "x", wheel: { enabled: !touch }, pinch: { enabled: true },
+              drag: { enabled: !touch, backgroundColor: "rgba(120,120,120,.15)" } },
+      pan: { enabled: true, mode: "x", modifierKey: touch ? null : "shift" },
+    };
+    big = new Chart(document.getElementById("zCanvas"), {
+      type: "line", options: o, plugins: cfg.plugins || [],
+      data: { labels: cfg.data.labels, datasets: cfg.data.datasets.map(d => ({ ...d })) },
+    });
+  }
 
   function tempChart(id, labels, datasets, legend = false) {
     const o = base();
@@ -89,7 +139,15 @@ const RC = (() => {
       const hasT = i.score && tmp.some(v => v != null);
       const d = document.createElement("tr");
       d.className = "detail";
-      d.innerHTML = `<td colspan="4"><div class="small only-m">${i.why} · ${i.source}</div>
+      const c = i.calc, up = i.hot > 0;
+      const calc = `<div class="calc"><b>온도 산식</b><ol>
+        <li>값 = ${i.formula}. 매월 마지막 관측값을 씁니다(분기 지표는 새 값이 나올 때까지 최대 6개월 유지).</li>
+        ${c ? `<li>백분위 = 지금 값 ${fmt(i.value, 2)}${i.unit}이 과거 ${c.n}개월(${c.from}~${c.to}) 중 몇 개월보다 높은가.
+          ${c.below}개월보다 높음${c.equal ? ` (값이 같은 ${c.equal}개월은 절반만 셈)` : ""} → (${c.below}${c.equal ? ` + 0.5×${c.equal}` : ""}) ÷ ${c.n} × 100 = <b>${fmt(c.pct, 1)}</b></li>
+        <li>온도 = ${up ? `백분위 그대로 (값이 오를수록 탐욕 쪽)` : `100 − 백분위 (값이 내릴수록 탐욕 쪽)`} = <b>${fmt(c.temp, 1)}</b></li>`
+        : i.score ? `<li>이력이 60개월이 안 돼 아직 온도를 계산하지 않습니다.</li>` : `<li>표시용 지표라 온도를 계산하지 않습니다(점수에 미반영).</li>`}
+        </ol><span class="small">과거 그래프의 온도도 매달 그 시점까지의 데이터만으로 같은 방식으로 계산했습니다(최소 60개월). 블록 온도 = 같은 블록 지표 온도의 평균.</span></div>`;
+      d.innerHTML = `<td colspan="4"><div class="small only-m">${i.why} · ${i.source}</div>${calc}
         <div class="grid ${hasT ? "g2e" : ""}">
           <div><div class="dlabel">값 (${i.unit || "지수"})</div><div class="chart sm"><canvas id="${id}-v" role="img" aria-label="${i.name} 값 추이"></canvas></div></div>
           ${hasT ? `<div><div class="dlabel">온도 (0–100, 높을수록 탐욕) · 이 지표는 값이 ${i.hot > 0 ? "오를수록" : "내릴수록"} 온도가 올라갑니다</div><div class="chart sm"><canvas id="${id}-t" role="img" aria-label="${i.name} 온도 추이"></canvas></div></div>` : ""}

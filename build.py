@@ -52,6 +52,58 @@ def last_val(s):
     return (None, None) if s.empty else (round(float(s.iloc[-1]), 1), f"{s.index[-1]:%Y-%m}")
 
 
+# 산식 설명용 이름표 (코드 → 사람이 읽는 이름)
+NAMES = {
+    "DFII10": "10년 물가연동국채 금리", "DGS10": "10년 국채 금리", "DGS3MO": "3개월 국채 금리",
+    "M2SL": "M2 통화량", "WALCL": "연준 총자산", "UNRATE": "실업률", "AAA10Y": "Aaa 회사채 금리 − 10년 국채 금리",
+    "BAA": "Baa 회사채 금리", "AAA": "Aaa 회사채 금리", "CPF3M": "3개월 금융 CP 금리", "TB3MS": "3개월 T-bill 금리",
+    "BAMLH0A0HYM2": "하이일드 OAS", "BAMLC0A0CM": "투자등급 OAS", "BAA10Y": "Baa 회사채 금리 − 10년 국채 금리",
+    "CORBLACBS": "은행 기업대출 상각률(연율)", "BCNSDODNS": "비금융기업 부채 잔액", "GDP": "명목 GDP(연율)",
+    "DRTSCILM": "대출기준을 강화한 은행 비율 − 완화한 은행 비율", "DEXKOUS": "원/달러 환율",
+    "010220000": "국고채 10년 금리", "010200000": "국고채 3년 금리", "010300000": "회사채 AA- 3년 금리",
+    "010320000": "회사채 BBB- 3년 금리", "010502000": "CD 91일 금리", "010503000": "CP 91일 금리",
+    "FMB": "기대인플레이션율", "BBHS00": "M2 통화량", "I16E": "선행지수 순환변동치",
+    "AA01": "대출태도지수(대기업)", "BB01": "신용위험지수(대기업)",
+}
+
+
+def _nm(x):
+    code = x[2] if isinstance(x, tuple) else x
+    src = f"ECOS {x[0]}" if isinstance(x, tuple) else f"FRED {x}"
+    return f"{NAMES.get(code, code)} ({src})"
+
+
+def formula(fetch) -> str:
+    f, *a = fetch
+    if f in ("fred", "ecos"):
+        return _nm(a[0])
+    if f in ("fred_diff", "ecos_diff"):
+        return f"{_nm(a[0])} − {_nm(a[1])}"
+    if f == "fred_ratio":
+        return f"{_nm(a[0])} ÷ {_nm(a[1])} × 100"
+    if f in ("fred_pct", "ecos_pct"):
+        return f"({_nm(a[0])} ÷ 1년 전 값 − 1) × 100"
+    if f == "fred_chg":
+        return f"{_nm(a[0])} − 12개월 전 값"
+    if f == "kr_unemp_chg":
+        return "실업률 = (1 − 취업자 ÷ 경제활동인구) × 100 (ECOS 901Y027), 그 값 − 12개월 전 값"
+    if f == "bis_credit":
+        return "비금융기업 신용 잔액 ÷ GDP × 100 (BIS 총신용 통계, 분기)"
+    return str(fetch)
+
+
+def temp_calc(s: pd.Series, hot: int):
+    """최근 온도가 어떻게 나왔는지: 과거 몇 개월 중 몇 개월보다 높은가."""
+    x = s.dropna()
+    if len(x) <= engine.MIN_HISTORY:
+        return None
+    past, cur = x.iloc[:-1], x.iloc[-1]
+    below, equal = int((past < cur).sum()), int((past == cur).sum())
+    pct = (below + 0.5 * equal) / len(past) * 100
+    return {"n": len(past), "from": f"{past.index[0]:%Y-%m}", "to": f"{past.index[-1]:%Y-%m}",
+            "below": below, "equal": equal, "pct": round(pct, 1), "temp": round(pct if hot > 0 else 100 - pct, 1)}
+
+
 def indicator_rows(raw, temps, market, group, last):
     rows = []
     for i in REGISTRY:
@@ -64,6 +116,7 @@ def indicator_rows(raw, temps, market, group, last):
                      "temp": None if t.empty else round(float(t.iloc[-1])), "score": i.score,
                      "why": i.why, "source": i.source, "status": i.status, "hot": i.hot,
                      # 상세 보기 그래프용: series.dates 와 같은 길이
+                     "formula": formula(i.fetch), "calc": temp_calc(raw[i.key], i.hot) if i.score else None,
                      "hist": {"value": r(raw[i.key], 3), "temp": r(temps[i.key], 0) if i.key in temps else []}})
     return rows
 
