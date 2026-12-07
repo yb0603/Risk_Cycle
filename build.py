@@ -94,6 +94,16 @@ def formula(fetch) -> str:
         return f"{_nm(a[0])} − 12개월 전 값"
     if f == "kr_unemp_chg":
         return "실업률 = (1 − 취업자 ÷ 경제활동인구) × 100 (ECOS 901Y027), 그 값 − 12개월 전 값"
+    custom = {
+        "us_cape": "S&P 500 실질 주가 ÷ 지난 10년 평균 실질 이익 (Shiller 자료). 자료가 끝난 뒤는 CAPE × (실질 주가 ÷ 마지막 달 실질 주가)로 연장",
+        "us_erp": "100 ÷ CAPE − 10년 물가연동국채 금리 (FRED DFII10)",
+        "kospi_vol": "코스피 일별 로그수익률의 최근 63거래일 표준편차 × √252 × 100 (ECOS 802Y001)",
+        "kr_buffett": "코스피 시가총액 ÷ (계절조정 명목 GDP 분기값 × 4) × 100 (ECOS 901Y014, 200Y107)",
+        "kr_margin": "신용융자 잔고 ÷ (코스피 + 코스닥 시가총액) × 100 (ECOS 901Y056, 901Y014)",
+        "kr_erp": "100 ÷ 코스피 PER − (국고 10년 금리 − 기대인플레이션율) (ECOS 901Y014, 817Y002, 511Y003)",
+    }
+    if f in custom:
+        return custom[f]
     if f == "bis_credit":
         return "비금융기업 신용 잔액 ÷ GDP × 100 (BIS 총신용 통계, 분기)"
     return str(fetch)
@@ -237,6 +247,7 @@ def main():
         cm = res.get("common")
         cr = res.get("credit")
         aux = res["aux"]
+        tt = timing_targets(m, raw, idx_series, rep, is_demo, common_js["failed"])
         common_js["markets"][m] = {
             "pendulum": {"date": p_date, "pct": p_last, "stage": stage, "posture": posture,
                          "raw": last_val(pend["raw"])[0], "parts": pend["parts"],
@@ -256,7 +267,7 @@ def main():
             "forward": engine.forward_by_stage(pend["pct"], rep) if rep is not None else [],
             "forward_name": rep_name,
             "indices": idx_rows.get(m, []),
-            "timing": timing.analyze(pend["pct"], timing_targets(m, raw, idx_series, rep, is_demo, common_js["failed"])),
+            "timing": timing.analyze(pend["pct"], tt),
         }
         if cr:
             page_pct = engine.expanding_pct(cr["page"], min_n=36)
@@ -273,13 +284,31 @@ def main():
                            "cycle": list(cr["cycle"]), "rep": r(rep, 2) if rep is not None else [], "rep_name": rep_name},
                 "indicators": indicator_rows(raw, res["temps"], m, "credit", last),
             }
+        eqg = res.get("equity")
+        if eqg:
+            page_pct = engine.expanding_pct(eqg["page"], min_n=36)
+            eqs = tt.get("eq", {}).get("series")
+            eq_rep = eqs.reindex(raw.index) if eqs is not None else None
+            equity_js["markets"][m] = {
+                "page": {"latest": last_val(eqg["page"])[0], "own": last_val(eqg["own"])[0],
+                         "fuel": last_val(aux["fuel"])[0], "pct": last_val(page_pct)[0],
+                         "stage": engine.stage_of(np.nan if last_val(page_pct)[0] is None else last_val(page_pct)[0])[0],
+                         "date": last_val(eqg["page"])[1], "overheat": common_js["markets"][m]["aux"]["overheat"]},
+                "blocks": {BLOCKS["equity"][b]: last_val(eqg["blocks"][b])[0] for b in eqg["blocks"]},
+                "series": {"dates": dates, "page": r(eqg["page"]), "page_pct": r(page_pct), "own": r(eqg["own"]),
+                           "blocks": {BLOCKS["equity"][b]: r(eqg["blocks"][b]) for b in eqg["blocks"]},
+                           "rep": r(eq_rep, 2) if eq_rep is not None else [],
+                           "rep_name": tt["eq"]["name"] if "eq" in tt else ""},
+                "indicators": indicator_rows(raw, res["temps"], m, "equity", last),
+            }
+            equity_js["ready"] = True
 
-    # 안전장치: 점수 지표가 시장별로 3개 넘게 빠지면 결과가 왜곡되므로 기존 공개 데이터를 덮어쓰지 않는다
+    # 안전장치: 점수 지표가 시장별로 4분의 1(최소 3개) 넘게 빠지면 결과가 왜곡되므로 기존 공개 데이터를 덮어쓰지 않는다
     if not is_demo:
         for mk in ["US", "KR"]:
             want = [i.key for i in REGISTRY if i.market == mk and i.score]
             miss = [k for k in want if k not in raw or raw[k].dropna().empty]
-            if len(miss) > 3:
+            if len(miss) > max(3, len(want) // 4):
                 print(f"ABORT: {mk} 점수 지표 {len(miss)}/{len(want)}개 수집 실패 → 기존 데이터 유지")
                 for f in common_js["failed"]:
                     print("  -", f)

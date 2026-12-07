@@ -12,6 +12,7 @@ import re
 import time
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import requests
 
@@ -116,7 +117,9 @@ def _ecos_raw(table: str, freq: str, item: str) -> pd.Series:
     else:
         idx = pd.to_datetime(t, format=fmt)
     v = pd.to_numeric(pd.Series([r["DATA_VALUE"] for r in rows]), errors="coerce").values
-    return pd.Series(v, index=idx).dropna().sort_index()
+    out = pd.Series(v, index=idx).dropna().sort_index()
+    out.attrs["unit"] = (rows[0].get("UNIT_NAME") or "").strip() if rows else ""
+    return out
 
 
 def ecos(spec):
@@ -168,8 +171,115 @@ def naver_daily(sym: str) -> pd.Series:
     return pd.Series([d[4] for d in data], index=pd.to_datetime([d[0] for d in data]), dtype=float)
 
 
+# ---------------------------------------------------------------- 주식 지표
+UNIT_WON = {"원": 1, "천원": 1e3, "백만원": 1e6, "십억원": 1e9, "억원": 1e8, "조원": 1e12}
+
+
+def _won(s: pd.Series) -> pd.Series:
+    """ECOS 금액 시계열을 원 단위로. 단위를 모르면 오류로 알린다(잘못된 비율을 내지 않도록)."""
+    u = s.attrs.get("unit", "")
+    if u not in UNIT_WON:
+        raise RuntimeError(f"ECOS 단위 미확인: {u!r}")
+    return s * UNIT_WON[u]
+
+
+def _get_bytes(url: str, name: str) -> bytes:
+    CACHE.mkdir(parents=True, exist_ok=True)
+    path = CACHE / name
+    if not path.exists():
+        r = requests.get(url, timeout=(10, 90), headers=UA)
+        r.raise_for_status()
+        path.write_bytes(r.content)
+    return path.read_bytes()
+
+
+SHILLER = ["https://img1.wsimg.com/blobby/go/e5e77e0b-59d1-44d9-ab25-4763ac982e53/downloads/ie_data.xls",
+           "http://www.econ.yale.edu/~shiller/data/ie_data.xls"]
+
+
+def _shiller() -> pd.DataFrame:
+    """Shiller ie_data.xls 의 월별 S&P 가격·CPI·CAPE. 두 사본 중 최신 날짜까지 있는 쪽을 쓴다."""
+    best = None
+    for k, url in enumerate(SHILLER):
+        try:
+            raw = pd.read_excel(io.BytesIO(_get_bytes(url, f"shiller_{k}.xls")), sheet_name="Data", header=None, skiprows=8)
+        except Exception:
+            continue
+        d = pd.to_numeric(raw[0], errors="coerce")
+        ok = d.notna()
+        y = d[ok].astype(int)
+        mth = ((d[ok] - y) * 100).round().astype(int)
+        df = pd.DataFrame({"P": pd.to_numeric(raw.loc[ok, 1], errors="coerce").values,
+                           "CPI": pd.to_numeric(raw.loc[ok, 4], errors="coerce").values,
+                           "CAPE": pd.to_numeric(raw.loc[ok, 12], errors="coerce").values},
+                          index=pd.to_datetime(dict(year=y.values, month=mth.values, day=1)) + pd.offsets.MonthEnd(0))
+        if best is None or df["CAPE"].last_valid_index() > best["CAPE"].last_valid_index():
+            best = df
+    if best is None:
+        raise RuntimeError("Shiller 자료를 받지 못함")
+    return best
+
+
+def us_cape() -> pd.Series:
+    """Shiller CAPE. 자료가 끝난 뒤는 '10년 평균 실질이익이 그대로'라고 보고 실질 주가 변화로 연장 추정한다."""
+    sh = _shiller()
+    cape = sh["CAPE"].dropna()
+    last = cape.index[-1]
+    px = monthly(yahoo_daily("^GSPC"))
+    cpi = monthly(_fred_raw("CPIAUCSL"))
+    real = (px / cpi).dropna()
+    if last in real.index:
+        ext = cape.iloc[-1] * real.loc[last:] / real.loc[last]
+        cape = pd.concat([cape, ext.iloc[1:]])
+    cape.attrs["extended_from"] = f"{last:%Y-%m}"
+    return cape
+
+
+def us_erp() -> pd.Series:
+    """주식 위험 프리미엄 = CAPE 이익수익률(100/CAPE) − 10년 실질금리."""
+    x, y = (100 / us_cape()).align(fred("DFII10"), join="inner")
+    return (x - y).dropna()
+
+
+def kospi_vol() -> pd.Series:
+    """코스피 3개월(63거래일) 실현 변동성, 연율 %."""
+    px = _ecos_raw("802Y001", "D", "0001000")
+    r = np.log(px).diff()
+    return monthly(r.rolling(63).std() * np.sqrt(252) * 100)
+
+
+def _kr_mcap() -> pd.Series:
+    """코스피 + 코스닥 시가총액(원)."""
+    a = _won(_ecos_raw("901Y014", "M", "1040000"))
+    b = _won(_ecos_raw("901Y014", "M", "2040000"))
+    return monthly(a).add(monthly(b), fill_value=0)
+
+
+def kr_buffett() -> pd.Series:
+    """코스피 시가총액 ÷ 명목 GDP(계절조정 분기 × 4) × 100."""
+    cap = monthly(_won(_ecos_raw("901Y014", "M", "1040000")))
+    gdp = monthly(_won(_ecos_raw("200Y107", "Q", "10601")) * 4)
+    x, y = cap.align(gdp, join="inner")
+    return (x / y * 100).dropna()
+
+
+def kr_margin() -> pd.Series:
+    """신용융자 잔고 ÷ (코스피+코스닥 시가총액) × 100."""
+    x, y = monthly(_won(_ecos_raw("901Y056", "M", "S23E"))).align(_kr_mcap(), join="inner")
+    return (x / y * 100).dropna()
+
+
+def kr_erp() -> pd.Series:
+    """코스피 이익수익률(100/PER) − (국고 10년 − 기대인플레이션)."""
+    per = ecos(("901Y014", "M", "1110000"))
+    real = ecos_diff(("817Y002", "D", "010220000"), ("511Y003", "M", "FMB"))
+    x, y = (100 / per).align(real, join="inner")
+    return (x - y).dropna()
+
+
 FUNCS = {f.__name__: f for f in [fred, fred_diff, fred_ratio, fred_pct, fred_chg,
-                                  ecos, ecos_diff, ecos_pct, kr_unemp_chg, bis_credit]}
+                                  ecos, ecos_diff, ecos_pct, kr_unemp_chg, bis_credit,
+                                  us_cape, us_erp, kospi_vol, kr_buffett, kr_margin, kr_erp]}
 
 
 def load(fetch: tuple) -> pd.Series:

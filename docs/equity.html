@@ -10,22 +10,75 @@
 <main>
   <nav class="top" id="nav"></nav>
   <h1>주식 사이클</h1>
-  <p class="lead">2단계에서 만들 페이지입니다. <span id="asof"></span></p>
-  <div class="banner" id="demo" hidden>합성 데이터로 만든 시연 화면입니다.</div>
+  <p class="lead">밸류에이션·주식 위험 프리미엄·심리/레버리지로 본 주식시장 온도. 페이지 점수 = 주식 고유 지표만(금리·유동성은 공통 페이지의 보조지표). <span id="asof"></span></p>
+  <div class="banner" id="demo" hidden>합성 데이터로 만든 시연 화면입니다. 실제 시장 값이 아닙니다.</div>
   <div class="tabs" id="tabs" role="tablist"></div>
-  <section class="card">
-    <h2>준비 중</h2>
-    <p class="sub">완성되면 주식 고유 지표로 페이지 점수를 내고, 공통 페이지 진자에 50% 비중으로 들어갑니다. 밸류에이션은 과열 경고 조건에도 쓰입니다.</p>
-    <table>
-      <tr><th>블록</th><th>예정 지표</th></tr>
-      <tr><td>밸류에이션</td><td>CAPE, 시가총액/GDP(버핏 지표), 한국 PBR</td></tr>
-      <tr><td>주식 위험 프리미엄</td><td>이익수익률 − 실질금리, 이익수익률 − 회사채 금리</td></tr>
-      <tr><td>심리·수급</td><td>VIX, 신용융자 잔고, 투자자 심리 조사</td></tr>
-    </table>
+
+  <section class="grid g4">
+    <div class="tile"><div class="label">주식 페이지 단계</div><div class="stage" id="stage"></div><div class="hint" id="pdate"></div></div>
+    <div class="tile"><div class="label">페이지 점수(백분위)</div><div class="value" id="pct"></div><div class="hint">원점수 <span id="latest"></span></div></div>
+    <div class="tile"><div class="label">밸류에이션 블록</div><div class="value" id="val"></div><div class="hint">과열 경고 조건(80 이상)에 쓰임</div></div>
+    <div class="tile"><div class="label">과열 경고 (연료 + 불)</div><div class="value" id="oh"></div><div class="hint">유동성 환경 <span id="fuel"></span> · <a href="index.html#cblocks">조건 보기</a></div></div>
   </section>
-  <div class="small" id="failed"></div>
+
+  <section class="card">
+    <h2>주식 페이지 점수 추이</h2>
+    <p class="sub">검은 선 = 백분위, 회색 선 = 원점수(블록 온도 평균). 그래프를 누르면 크게 열리고 원하는 구간을 확대할 수 있습니다.</p>
+    <div class="meter" id="meter"></div>
+    <div class="chart"><canvas id="cPage" role="img" aria-label="주식 페이지 점수 추이"></canvas></div>
+  </section>
+
+  <section class="card">
+    <h2>블록 온도</h2>
+    <div class="grid g3" id="blocks" style="margin-bottom:12px"></div>
+    <div class="chart"><canvas id="cBlocks" role="img" aria-label="블록별 온도 추이"></canvas></div>
+  </section>
+
+  <section class="card">
+    <h2 id="repName">대표 지수</h2>
+    <p class="sub">원래 단위의 지수 수준입니다(온도 아님).</p>
+    <div class="chart sm"><canvas id="cRep" role="img" aria-label="대표 주가지수 추이"></canvas></div>
+  </section>
+
+  <section class="card">
+    <h2>주식 지표</h2>
+    <p class="sub">같은 정보를 두 번 세지 않도록 블록마다 성격이 다른 지표를 둡니다. 밸류에이션은 '얼마나 비싼가', 위험 프리미엄은 '채권보다 얼마나 더 주는가', 심리·수급은 '얼마나 안일하고 빚을 많이 냈는가'입니다.</p>
+    <div class="scroll"><table id="tbl"></table></div>
+  </section>
+
+  <section class="card"><div class="small" id="failed"></div></section>
 </main>
+<script src="assets/chart.umd.js"></script>
+<script src="assets/chartjs-plugin-zoom.min.js"></script>
 <script src="assets/app.js"></script>
-<script>RC.start("equity.json", () => {});</script>
+<script>
+const COLORS = ["--s1", "--s2", "--s3", "--s4"];
+RC.start("equity.json", (m, d) => {
+  if (!m) return;
+  const x = d.markets[m], p = x.page, s = x.series;
+  const st = document.getElementById("stage");
+  st.textContent = p.stage; st.className = "stage " + RC.stageClass(p.stage);
+  document.getElementById("pdate").textContent = `기준월 ${p.date}`;
+  document.getElementById("pct").textContent = RC.fmt(p.pct);
+  document.getElementById("latest").textContent = RC.fmt(p.latest);
+  document.getElementById("val").textContent = RC.fmt(x.blocks["밸류에이션"]);
+  document.getElementById("oh").textContent = p.overheat ? "⚠ 켜짐" : "꺼짐";
+  document.getElementById("fuel").textContent = RC.fmt(p.fuel);
+  RC.meter(document.getElementById("meter"), p.pct);
+  RC.tempChart("cPage", s.dates, [{ data: s.page_pct, label: "주식 페이지(백분위)", borderColor: RC.css("--text") },
+    { data: s.page, label: "원점수", borderColor: RC.css("--neutral"), borderWidth: 1.5 }], true);
+
+  const names = Object.keys(x.blocks);
+  document.getElementById("blocks").innerHTML = names.map((k, i) =>
+    `<div class="tile"><div class="label"><span style="display:inline-block;width:10px;height:3px;background:var(${COLORS[i]});vertical-align:middle;margin-right:5px"></span>${k}</div>
+     <div class="value">${RC.fmt(x.blocks[k])}</div></div>`).join("");
+  RC.tempChart("cBlocks", s.dates, names.map((k, i) =>
+    ({ data: s.blocks[k], label: k, borderColor: RC.css(COLORS[i]), borderWidth: 1.5 })), true);
+
+  document.getElementById("repName").textContent = `대표 지수 · ${s.rep_name}`;
+  RC.lineChart("cRep", s.dates, s.rep, s.rep_name, RC.css("--s1"));
+  RC.indicatorTable(document.getElementById("tbl"), x.indicators, s.dates);
+});
+</script>
 </body>
 </html>

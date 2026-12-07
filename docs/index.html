@@ -10,7 +10,7 @@
 <main class="wide">
   <nav class="top" id="nav"></nav>
   <h1>시장 진자는 지금 어디에 있나</h1>
-  <p class="lead">공포와 탐욕 사이 진자의 위치. 주식 50% · 크레딧 50%(주식 지표가 들어가기 전까지는 크레딧만). 금리·유동성·경기는 점수에 넣지 않고 보조지표로 봅니다. <span id="asof"></span></p>
+  <p class="lead">공포와 탐욕 사이 진자의 위치. 주식 고유 50% · 크레딧 고유 50%. 금리·유동성·경기는 점수에 넣지 않고 보조지표로 봅니다. <span id="asof"></span></p>
   <div class="banner" id="demo" hidden>합성 데이터로 만든 시연 화면입니다. 실제 시장 값이 아닙니다.</div>
   <div class="tabs" id="tabs" role="tablist"></div>
   <div class="layout"><div class="content">
@@ -94,8 +94,8 @@
       <ul class="small">
         <li>지표마다 과거 전 기간 대비 현재 위치를 백분위(온도)로 바꿉니다. 그 시점까지의 데이터만 쓰므로 미래 정보가 섞이지 않습니다. 최소 60개월이 쌓여야 계산합니다.</li>
         <li>지표 온도 평균 → 블록 온도, 블록 평균 → 주식 고유·크레딧 고유 온도.</li>
-        <li>원점수 = 주식 고유 50% + 크레딧 고유 50%. 주식 페이지가 준비되기 전에는 크레딧 고유 온도가 원점수입니다.</li>
-        <li>금리·유동성·경기는 점수에서 뺀 보조지표입니다. 유동성 환경(금리·유동성 블록 평균) 70 이상 + 스프레드 블록 80 이상(+ 주식 밸류에이션 80 이상, 2단계 이후)일 때 과열 경고를 켭니다.</li>
+        <li>원점수 = 주식 고유 50% + 크레딧 고유 50%.</li>
+        <li>금리·유동성·경기는 점수에서 뺀 보조지표입니다. 유동성 환경(금리·유동성 블록 평균) 70 이상 + 스프레드 블록 80 이상 + 주식 밸류에이션 블록 80 이상일 때 과열 경고를 켭니다.</li>
         <li>이렇게 합친 원점수를 다시 그 시장의 과거 대비 백분위로 바꾼 값이 진자입니다(최소 36개월). 그래서 구성 요소 온도의 단순 평균과 다를 수 있습니다.</li>
         <li>5단계: 0–5 극단적 공포 · 5–20 공포 · 20–80 중간 · 80–95 탐욕 · 95–100 극단적 탐욕.</li>
       </ul>
@@ -253,14 +253,17 @@ function indexTable(rows) {
 }
 
 // ---------------------------------------------------------------- 두 지표 겹쳐 보기
-let creditData = null, CMP = { m: null, opts: [], dates: [], years: 10 };
+let creditData = null, equityData = null, CMP = { m: null, opts: [], dates: [], years: 10 };
 async function setupCompare(m, x, dates) {
   if (!creditData) creditData = await fetch("data/credit.json").then(r => r.json()).catch(() => ({ markets: {} }));
-  const c = creditData.markets?.[m], s = x.series, opts = [];
+  if (!equityData) equityData = await fetch("data/equity.json").then(r => r.json()).catch(() => ({ markets: {} }));
+  const c = creditData.markets?.[m], e = equityData.markets?.[m], s = x.series, opts = [];
   const add = (group, id, label, data, unit = "", digits = 1) => data?.some(v => v != null) && opts.push({ group, id, label, data, unit, digits });
   add("온도", "p:pend", "진자 (백분위)", s.pendulum);
   add("온도", "p:raw", "진자 원점수", s.pendulum_raw);
+  add("온도", "p:equity", "주식 고유 온도", s.equity_own);
   add("온도", "p:credit", "크레딧 고유 온도", s.credit_own);
+  if (e) Object.entries(e.series.blocks).forEach(([k, v]) => add("온도", "e:" + k, `주식 블록: ${k}`, v));
   add("보조지표", "p:fuel", "유동성 환경 온도", x.aux?.fuel_series);
   add("보조지표", "p:econ", "경기 온도", x.aux?.economy_series);
   if (c) {
@@ -269,6 +272,7 @@ async function setupCompare(m, x, dates) {
   }
   (x.indices || []).forEach(r => add(`시장 지수 · ${r.kind}`, "idx:" + r.key, r.name, r.hist, "", 2));
   x.indicators.forEach(i => add("보조지표 (값)", "i:" + i.key, i.name, i.hist.value, i.unit, 2));
+  e?.indicators.forEach(i => add("주식 지표 (값)", "i:" + i.key, i.name, i.hist.value, i.unit, 2));
   c?.indicators.forEach(i => add("크레딧 지표 (값)", "i:" + i.key, i.name, i.hist.value, i.unit, 2));
   CMP = { ...CMP, m, opts, dates };
   const groups = [...new Set(opts.map(o => o.group))];

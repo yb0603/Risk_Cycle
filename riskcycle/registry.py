@@ -70,6 +70,29 @@ REGISTRY: list[Indicator] = [
     I("kr_cli", "KR", "common", "economy", "선행지수 순환변동치", 1, ("ecos", ("901Y067", "M", "I16E")), "",
       "100보다 높으면 경기 확장 국면", "ECOS 901Y067", status="신규"),
 
+    # ================================================================ 주식 · 미국
+    I("us_cape", "US", "equity", "valuation", "경기조정 PER (Shiller CAPE)", 1, ("us_cape",), "배",
+      "10년 평균 실질이익 대비 주가. Shiller 자료가 끝난 뒤는 가격·물가 변화로 연장 추정", "Shiller ie_data, Yahoo ^GSPC, FRED CPIAUCSL", status="신규"),
+    I("us_buffett", "US", "equity", "valuation", "시가총액 / GDP (버핏 지표)", 1,
+      ("fred_ratio", "NCBEILQ027S", "GDP", 100), "%", "경제 규모 대비 주식시장 크기", "FRED NCBEILQ027S, GDP", status="신규", stale=12),
+    I("us_erp", "US", "equity", "erp", "주식 위험 프리미엄 (CAPE 이익수익률 − 실질금리)", -1, ("us_erp",), "%p",
+      "주식이 채권보다 더 주는 기대 보상. 낮을수록 주식이 비쌈", "Shiller CAPE, FRED DFII10", status="신규"),
+    I("us_vix", "US", "equity", "sentiment", "VIX (변동성 지수)", -1, ("fred", "VIXCLS"), "",
+      "옵션시장이 보는 공포. 낮을수록 안일", "FRED VIXCLS", status="신규"),
+    I("us_margin", "US", "equity", "sentiment", "신용(마진) 대출 / 시가총액", 1,
+      ("fred_ratio", "BOGZ1FL663067003Q", "NCBEILQ027S", 100000), "%", "빚내서 주식을 사는 정도", "FRED Z.1 BOGZ1FL663067003Q", status="신규", stale=12),
+    # ================================================================ 주식 · 한국
+    I("kr_per", "KR", "equity", "valuation", "코스피 PER", 1, ("ecos", ("901Y014", "M", "1110000")), "배",
+      "이익 대비 주가", "ECOS 901Y014", status="신규"),
+    I("kr_buffett", "KR", "equity", "valuation", "코스피 시가총액 / GDP", 1, ("kr_buffett",), "%",
+      "경제 규모 대비 주식시장 크기", "ECOS 901Y014, 200Y107", status="신규", stale=12),
+    I("kr_erp", "KR", "equity", "erp", "주식 위험 프리미엄 (코스피 이익수익률 − 실질금리)", -1, ("kr_erp",), "%p",
+      "주식이 채권보다 더 주는 기대 보상. 낮을수록 주식이 비쌈", "ECOS 901Y014, 817Y002, 511Y003", status="신규"),
+    I("kr_vol", "KR", "equity", "sentiment", "코스피 3개월 변동성", -1, ("kospi_vol",), "%",
+      "실제 주가 흔들림(연율). 낮을수록 안일", "ECOS 802Y001", status="신규"),
+    I("kr_margin", "KR", "equity", "sentiment", "신용융자 잔고 / 시가총액", 1, ("kr_margin",), "%",
+      "빚내서 주식을 사는 정도", "ECOS 901Y056, 901Y014", status="신규"),
+
     # ================================================================ 크레딧 · 미국
     I("us_aaa", "US", "credit", "spread", "우량 프리미엄 (Aaa − 10년 국채)", -1, ("fred", "AAA10Y"), "%p",
       "최우량 회사채의 위험 보상", "FRED AAA10Y", status="통합"),
