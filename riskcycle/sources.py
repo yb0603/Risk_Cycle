@@ -36,21 +36,28 @@ def monthly(s: pd.Series) -> pd.Series:
 UA = {"User-Agent": "Mozilla/5.0 (risk-cycle personal dashboard)"}
 
 
+_HOST_FAIL: dict[str, int] = {}
+
+
 def _get(url: str, name: str, headers: dict | None = None) -> str:
     CACHE.mkdir(parents=True, exist_ok=True)
     path = CACHE / name
     if not path.exists():
+        host = url.split("/")[2]
+        # 일시적인 지연에 대비해 두 번 더 시도. 같은 곳에서 실패가 쌓이면 한 번만 시도해 전체가 늘어지지 않게 한다.
+        waits = (0,) if _HOST_FAIL.get(host, 0) >= 2 else (0, 5, 20)
         last = None
-        for wait in (0, 5, 20):  # 일시적인 지연·차단에 대비해 두 번 더 시도
+        for wait in waits:
             time.sleep(wait)
             try:
-                r = requests.get(url, timeout=90, headers=headers)
+                r = requests.get(url, timeout=(10, 60), headers=headers)
                 r.raise_for_status()
                 path.write_text(r.text)
                 break
             except requests.RequestException as e:
                 last = e
         else:
+            _HOST_FAIL[host] = _HOST_FAIL.get(host, 0) + 1
             raise last
     return path.read_text()
 
@@ -142,7 +149,9 @@ def bis_credit(cty):
 # ---------------------------------------------------------------- 시장 지수 (참고용, 점수 미반영)
 def yahoo_daily(sym: str, adj: bool = False) -> pd.Series:
     """Yahoo Finance 일별 종가. adj=True 면 분배금 재투자 반영 가격(총수익)."""
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?range=max&interval=1d"
+    # range=max 로 요청하면 일별 대신 월·분기 간격으로 내려오므로 기간을 직접 준다
+    url = (f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}"
+           f"?period1=0&period2={int(time.time())}&interval=1d&events=div%2Csplit")
     res = json.loads(_get(url, f"yahoo_{sym}.json", UA))["chart"]["result"][0]
     ind = res["indicators"]
     v = ind["adjclose"][0]["adjclose"] if adj and ind.get("adjclose") else ind["quote"][0]["close"]

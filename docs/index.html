@@ -148,7 +148,7 @@ RC.start("common.json", (m, d) => {
 });
 
 // ---------------------------------------------------------------- 시장 지수 표
-const pc = v => v == null ? "–" : (v > 0 ? "+" : "") + RC.fmt(v, 1) + "%";
+const pc = v => v == null ? "–" : Math.abs(v) < 0.05 ? "0.0%" : (v > 0 ? "+" : "") + RC.fmt(v, 1) + "%";
 function indexTable(rows) {
   const el = document.getElementById("idx");
   const kinds = ["주식", "채권"];
