@@ -54,9 +54,17 @@ def overheat_check(m: str, score: pd.Series) -> list[dict]:
         out.append({"from": a, "to": b, "label": label, "want": want, "max": round(float(x.max()), 1),
                     "level": lvl, "ok": bool(ok)})
     return out
-STAGES = [(5, "극단적 공포", "공격 최대 (분할 매수)"), (20, "공포", "공격 쪽으로"),
-          (80, "중간", "아무것도 하지 않음"), (95, "탐욕", "수비 쪽으로"),
+# 2026-12-07 변경(YB 승인, 심층 검증 P0): 진자는 백분위가 아니라 원점수(블록 온도 평균)로 본다.
+# 원점수는 온도들의 평균이라 0~100 전체를 쓰지 않으므로, 단계 경계는 미국·한국 원점수 전체 이력(2026-12 기준)의
+# 5·20·80·95% 분위수(40.3·50.2·69.1·78.5)를 반올림해 한 번 정하고 고정한다. 결과를 보고 고치지 않는다.
+STAGES = [(40, "극단적 공포", "공격 최대 (분할 매수)"), (50, "공포", "공격 쪽으로"),
+          (70, "중간", "아무것도 하지 않음"), (80, "탐욕", "수비 쪽으로"),
           (101, "극단적 탐욕", "수비 최대")]
+RAW_MID = 60   # 원점수 이력의 중앙값(59.9)
+# 행동 문구는 지표 가족 중 둘 이상이 같은 쪽일 때만 보여 준다 (2026-12-07 YB 승인).
+#   가족: 밸류에이션(주식 밸류에이션·위험 프리미엄 블록 평균), 크레딧(크레딧 고유), 심리(주식 심리·수급 블록)
+#   같은 쪽: 탐욕 쪽이면 가족 온도 ≥ 70, 공포 쪽이면 < 50 (단계 경계와 같은 숫자)
+FAMILY_HOT, FAMILY_COLD, FAMILY_MIN = 70, 50, 2
 MARKS_CALLS = [  # 하워드 막스 메모 "Taking the Temperature"(2023) 등에서 밝힌 판단
     ("2000-01", "닷컴 버블 경고 (bubble.com)", "hot"),
     ("2005-05", "방어 전환 (There They Go Again)", "hot"),
@@ -180,23 +188,49 @@ def build_market(m: str, raw: pd.DataFrame, inds: list[Indicator]) -> dict:
     if not any(g in res for g in ["equity", "credit"]):
         pend_raw = pend_raw * np.nan
     pend = expanding_pct(pend_raw, min_n=36)
-    res["pendulum"] = {"raw": pend_raw, "pct": pend, "parts": list(parts)}
+    res["pendulum"] = {"raw": pend_raw, "pct": pend, "parts": list(parts), "families": families(res)}
     if "credit" in res:
         res["credit"]["cycle"] = credit_cycle(res["credit"]["blocks"])
     res["temps"] = pd.DataFrame(temps_all, index=raw.index)
     return res
 
 
+def families(res: dict) -> dict[str, pd.Series]:
+    """지표 가족별 온도 시계열."""
+    out = {}
+    eq = res.get("equity", {}).get("blocks")
+    if eq is not None:
+        v = [eq[b] for b in ("valuation", "erp") if b in eq]
+        if v:
+            out["밸류에이션"] = mean_available(pd.concat(v, axis=1))
+        if "sentiment" in eq:
+            out["심리"] = eq["sentiment"]
+    if "credit" in res:
+        out["크레딧"] = res["credit"]["own"]
+    return out
+
+
+def posture_check(stage: str, fam_last: dict[str, float]) -> dict:
+    """단계가 공포·탐욕일 때, 가족 중 몇 개가 같은 쪽인지. 둘 이상이면 행동 문구를 보여 준다."""
+    vals = {k: v for k, v in fam_last.items() if v is not None and not pd.isna(v)}
+    side = "hot" if "탐욕" in stage else "cold" if "공포" in stage else ""
+    if not side:
+        return {"side": "", "agree": [], "ok": True}
+    agree = [k for k, v in vals.items() if (v >= FAMILY_HOT if side == "hot" else v < FAMILY_COLD)]
+    return {"side": side, "agree": agree, "ok": len(agree) >= FAMILY_MIN}
+
+
 def marks_check(pct: pd.Series, parts: dict | None = None) -> list[dict]:
+    """pct 자리에 진자 원점수를 넣는다. 일치 = 탐욕(70+)·공포(50 미만) 단계, 방향 일치 = 중앙값(60)의 맞는 쪽."""
     out = []
     for d, label, side in MARKS_CALLS:
         t = pd.Timestamp(d) + pd.offsets.MonthEnd(0)
         v = pct.get(t, np.nan)
         if pd.isna(v):
             verdict = "데이터 없음"
-        elif (side == "hot" and v >= 80) or (side == "cold" and v <= 20):
+        elif (side == "hot" and v >= STAGES[2][0]) or (side == "cold" and v < STAGES[1][0]):
             verdict = "일치"
-        elif (side == "hot" and v >= 60) or (side == "cold" and v <= 40):
+        elif (side == "hot" and v >= RAW_MID) or (side == "cold" and v < RAW_MID):
             verdict = "방향 일치"
         else:
             verdict = "불일치"

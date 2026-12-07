@@ -16,7 +16,7 @@
 
   <section class="grid g4">
     <div class="tile"><div class="label">크레딧 페이지 단계</div><div class="stage" id="stage"></div><div class="hint" id="pdate"></div></div>
-    <div class="tile"><div class="label">페이지 점수(백분위)</div><div class="value" id="pct"></div><div class="hint">원점수 <span id="latest"></span></div></div>
+    <div class="tile"><div class="label">페이지 점수</div><div class="value" id="latest"></div><div class="hint">참고(예전 백분위) <span id="pct"></span></div></div>
     <div class="tile"><div class="label">크레딧 고유 온도</div><div class="value" id="own"></div><div class="hint">아래 블록 온도의 평균</div></div>
     <div class="tile"><div class="label">경제 대비 유동성 · 보조지표</div><div class="value" id="common"></div><div class="hint">점수 미반영 · 과열 경고 <span id="oh"></span> · <a href="index.html#cblocks">공통 페이지에서 보기</a></div></div>
   </section>
@@ -81,12 +81,13 @@ RC.start("credit.json", (m, d) => {
   st.textContent = p.stage; st.className = "stage " + RC.stageClass(p.stage);
   document.getElementById("pdate").textContent = `기준월 ${p.date}`;
   document.getElementById("pct").textContent = RC.fmt(p.pct);
-  document.getElementById("latest").textContent = RC.fmt(p.latest);
+  document.getElementById("latest").textContent = RC.fmt(p.latest, 1);
   document.getElementById("own").textContent = RC.fmt(p.own);
   document.getElementById("common").textContent = RC.fmt(p.fuel);
   document.getElementById("oh").textContent = `${RC.fmt(p.overheat)} (${p.overheat_level || "-"})`;
-  RC.meter(document.getElementById("meter"), p.pct);
-  RC.tempChart("cPage", s.dates, [{ data: s.page_pct, label: "크레딧 페이지", borderColor: RC.css("--text") }]);
+  RC.meter(document.getElementById("meter"), p.latest, [[40], [50], [70], [80], [101]]);
+  RC.tempChart("cPage", s.dates, [{ data: s.page, label: "크레딧 페이지 점수", borderColor: RC.css("--text") },
+    { data: s.page_pct, label: "참고: 예전 백분위", borderColor: RC.css("--neutral"), borderWidth: 1, borderDash: [4, 3] }], true, [50, 70]);
 
   document.getElementById("cycle").textContent = p.cycle || "–";
   const cur = CYCLE.find(c => c[0] === p.cycle);

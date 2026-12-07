@@ -17,7 +17,7 @@
 
   <section class="card">
     <h2>진자 위치</h2>
-    <p class="sub">과거 대비 백분위(0 = 가장 공포, 100 = 가장 탐욕). 극단에서만 행동하는 것이 막스식 사용법입니다.</p>
+    <p class="sub">진자 점수 = 주식 고유 온도와 크레딧 고유 온도의 평균(0 = 공포, 100 = 탐욕). 극단에서만 행동하는 것이 막스식 사용법입니다. 행동 문구는 지표 가족(밸류에이션·크레딧·심리) 중 둘 이상이 같은 쪽을 가리킬 때만 보여 줍니다.</p>
     <div class="grid g2">
       <div>
         <div class="stage" id="stage"></div>
@@ -29,6 +29,7 @@
       <div class="tile">
         <div class="label">권장 자세</div>
         <div class="value" style="font-size:20px" id="posture"></div>
+        <div class="hint" id="famHint"></div>
         <div class="hint">극단적 공포 = 공격 최대 · 공포 = 공격 쪽으로 · 중간 = 아무것도 하지 않음 · 탐욕 = 수비 쪽으로 · 극단적 탐욕 = 수비 최대</div>
       </div>
     </div>
@@ -38,7 +39,7 @@
 
   <section class="card">
     <h2>진자 추이</h2>
-    <p class="sub">검은 선 = 진자(과거 대비 백분위), 회색 선 = 원점수(블록 온도의 단순 평균). 두 선이 크게 벌어지면 백분위가 과장된 것이니 원점수를 함께 보세요. 파란 띠 = 공포(20 이하), 빨간 띠 = 탐욕(80 이상). 그래프를 누르면 크게 열립니다.</p>
+    <p class="sub">검은 선 = 진자 점수(블록 온도의 평균), 회색 선 = 참고용 예전 방식(점수를 다시 과거 대비 백분위로 바꾼 값). 백분위는 작은 움직임을 크게 부풀려서 2026-12-07부터 점수를 기준으로 봅니다. 파란 띠 = 공포(50 미만), 빨간 띠 = 탐욕(70 이상). 그래프를 누르면 크게 열립니다.</p>
     <div class="chart"><canvas id="cPend" role="img" aria-label="진자 백분위와 원점수 추이"></canvas></div>
   </section>
 
@@ -67,7 +68,7 @@
 
   <section class="card" id="marksCard">
     <h2>하워드 막스 메모와 맞춰 보기</h2>
-    <p class="sub">막스가 과열·공포를 경고한 시점에 진자가 같은 쪽을 가리켰는지 확인합니다(당시 시점까지의 데이터만 사용).</p>
+    <p class="sub">막스가 과열·공포를 경고한 시점에 진자 점수가 같은 쪽을 가리켰는지 확인합니다(당시 시점까지의 데이터만 사용). 일치 = 탐욕(70 이상)·공포(50 미만) 단계, 방향 일치 = 중앙값 60의 맞는 쪽. 6건뿐이라 검증보다는 설명 자료입니다.</p>
     <div class="scroll"><table id="marks"></table></div>
   </section>
 
@@ -102,8 +103,10 @@
         <li>지표 온도 평균 → 블록 온도, 블록 평균 → 주식 고유·크레딧 고유 온도.</li>
         <li>원점수 = 주식 고유 50% + 크레딧 고유 50%.</li>
         <li>금리·유동성·경기는 점수에서 뺀 보조지표입니다. 유동성 환경(금리·유동성 블록 평균) 70 이상 + 스프레드 블록 80 이상 + 주식 밸류에이션 블록 80 이상일 때 과열 경고를 켭니다.</li>
-        <li>이렇게 합친 원점수를 다시 그 시장의 과거 대비 백분위로 바꾼 값이 진자입니다(최소 36개월). 그래서 구성 요소 온도의 단순 평균과 다를 수 있습니다.</li>
-        <li>5단계: 0–5 극단적 공포 · 5–20 공포 · 20–80 중간 · 80–95 탐욕 · 95–100 극단적 탐욕.</li>
+        <li>진자 = 이 원점수 그대로입니다(2026-12-07 변경). 예전에는 원점수를 다시 과거 대비 백분위로 바꿨는데, 작은 움직임을 크게 부풀리고 지표 구성이 바뀐 과거와 비교하는 문제가 있어 참고용으로만 남겼습니다.</li>
+        <li>5단계(원점수): 40 미만 극단적 공포 · 40–50 공포 · 50–70 중간 · 70–80 탐욕 · 80 이상 극단적 탐욕. 경계는 미국·한국 원점수 전체 이력의 5·20·80·95% 분위수를 반올림해 한 번 정하고 고정했습니다.</li>
+        <li>행동 문구는 지표 가족(밸류에이션 = 주식 밸류에이션·위험 프리미엄 블록, 크레딧 = 크레딧 고유, 심리 = 주식 심리·수급 블록) 중 둘 이상이 같은 쪽(탐욕 70 이상, 공포 50 미만)일 때만 보여 줍니다.</li>
+        <li>분기 지표(GDP, Z.1, BIS, 은행 상각률 등)는 처음 발표된 달부터 씁니다. 지표 상세 보기에 적용한 발표 시차가 나옵니다.</li>
       </ul>
     </details>
   </section>
@@ -131,10 +134,15 @@ const NAME = { US: "미국", KR: "한국" };
 RC.start("common.json", (m, d) => {
   const x = d.markets[m], p = x.pendulum, s = x.series;
   const st = document.getElementById("stage");
-  st.textContent = `${p.stage} · ${RC.fmt(p.pct)}`; st.className = "stage " + RC.stageClass(p.stage);
-  document.getElementById("pdate").textContent = `기준월 ${p.date}`;
+  const score = p.score ?? p.raw;
+  st.textContent = `${p.stage} · ${RC.fmt(score, 1)}`; st.className = "stage " + RC.stageClass(p.stage);
+  document.getElementById("pdate").textContent = `기준월 ${p.date} · 단계 경계 ${(p.stages || []).slice(0, 4).map(c => c[0]).join(" / ")}`;
   document.getElementById("posture").textContent = p.posture;
-  RC.meter(document.getElementById("meter"), p.pct);
+  const fc = p.family_check || {}, fam = p.families || {};
+  document.getElementById("famHint").innerHTML = Object.keys(fam).length ? "지표 가족: " +
+    Object.entries(fam).map(([k, v]) => `${k} <b>${RC.fmt(v)}</b>${(fc.agree || []).includes(k) ? " ✓" : ""}`).join(" · ") +
+    (fc.side ? ` → ${fc.side === "hot" ? "탐욕(70 이상)" : "공포(50 미만)"} 쪽 ${(fc.agree || []).length}개${fc.ok ? "" : `. 2개 이상이어야 '${p.posture_rule}' 문구를 보여 줍니다`}` : "") : "";
+  RC.meter(document.getElementById("meter"), score, p.stages);
   const pc_ = p.calc || {}, f1 = v => v == null ? "–" : RC.fmt(v, 1), PN = { equity: "주식 고유", credit: "크레딧 고유" };
   if (pc_.parts) {
     const ks = Object.keys(pc_.parts).filter(k => pc_.parts[k] != null);
@@ -142,11 +150,12 @@ RC.start("common.json", (m, d) => {
     document.getElementById("pcalc").innerHTML =
       `<li>${ks.map(k => `<a href="${k}.html">${PN[k]}</a> ${f1(pc_.parts[k])}`).join(", ")} (각 페이지에서 블록별 계산을 볼 수 있습니다)</li>
        <li>원점수 = ${ks.map(k => `${f1(pc_.parts[k])} × ${pc_.weights[k] / wsum}`).join(" + ")} = <b>${f1(pc_.raw)}</b></li>
-       ${pc_.pct ? `<li>진자(백분위) = 원점수 ${f1(pc_.raw)}가 과거 ${pc_.pct.n}개월(${pc_.pct.from}~${pc_.pct.to}) 중 ${pc_.pct.below}개월보다 높음 → ${pc_.pct.below} ÷ ${pc_.pct.n} × 100 = <b>${f1(pc_.pct.pct)}</b></li>` : ""}
+       <li>단계: ${(p.stages || []).map(([c, n], i) => `${n} ${i ? p.stages[i - 1][0] : 0}–${Math.min(c, 100)}`).join(" · ")}</li>
+       ${pc_.pct ? `<li class="small">참고(예전 방식): 원점수 ${f1(pc_.raw)}가 과거 ${pc_.pct.n}개월 중 ${pc_.pct.below}개월보다 높음 → 백분위 ${f1(pc_.pct.pct)}</li>` : ""}
        <li class="small">기준월 ${pc_.date}</li>`;
   }
-  document.getElementById("rawBoth").innerHTML = "원점수 " + Object.entries(d.markets).map(([k, v]) =>
-    `<b>${NAME[k]}</b> ${RC.fmt(v.pendulum.raw, 1)} <span class="small">(백분위 ${RC.fmt(v.pendulum.pct, 0)})</span>`).join(" · ");
+  document.getElementById("rawBoth").innerHTML = "진자 점수 " + Object.entries(d.markets).map(([k, v]) =>
+    `<b>${NAME[k]}</b> ${RC.fmt(v.pendulum.score ?? v.pendulum.raw, 1)} ${v.pendulum.stage} <span class="small">(예전 백분위 ${RC.fmt(v.pendulum.pct, 0)})</span>`).join(" · ");
 
   const a = x.aux || {};
   const tile = (href, label, v, hint) => `<a class="tile" href="${href}" style="text-decoration:none;color:inherit">
@@ -157,8 +166,8 @@ RC.start("common.json", (m, d) => {
     tile("credit.html", `크레딧 고유 · 비중 ${eq == null ? 100 : 50}%`, RC.fmt(cr), "0–100 온도") +
     tile("#cblocks", "유동성 환경 · 보조지표", RC.fmt(a.fuel), `과열 경고 ${RC.fmt(a.score)} (${a.level || "-"})`);
 
-  RC.tempChart("cPend", s.dates, [{ data: s.pendulum, label: "진자(백분위)", borderColor: RC.css("--text") },
-    { data: s.pendulum_raw, label: "원점수", borderColor: RC.css("--neutral"), borderWidth: 1.5 }], true);
+  RC.tempChart("cPend", s.dates, [{ data: s.pendulum, label: "진자 점수", borderColor: RC.css("--text") },
+    { data: s.pendulum_pct, label: "참고: 예전 백분위", borderColor: RC.css("--neutral"), borderWidth: 1, borderDash: [4, 3] }], true, [50, 70]);
 
   const R = a.rule || {}, ps = a.periods || {}, warn = a.level === "경고" || a.level === "주의";
   const lv = (R.levels || []).map(([c, n]) => `${n} ${c}+`).join(" · ");
@@ -230,11 +239,11 @@ function renderTiming(t, p, s) {
 
   // ③ 신호 사례
   const R = t.rules;
-  document.getElementById("tmRule").textContent =
+  document.getElementById("tmRule").textContent = (t.signal_basis === "pct" ? "※ 이 신호는 규칙을 다시 정하기 전까지 예전 방식(백분위) 기준입니다. 하락장 초입에 '반등'이 난 사례가 있어 참고만 하세요. " : "") +
     `탐욕 꺾임 = 최근 ${R.top.window}개월 안에 진자가 ${R.top.from} 이상이었다가 그 고점보다 ${R.top.drop}포인트 이상 떨어진 첫 달. ` +
     `공포 반등 = 최근 ${R.bottom.window}개월 안에 ${R.bottom.from} 이하였다가 그 저점보다 ${R.bottom.rise}포인트 이상 오른 첫 달. 같은 종류 신호는 ${R.cooldown}개월 안에 다시 세지 않습니다.`;
   // 지금 신호가 켜져 있는지
-  const pv = s.pendulum.filter(v => v != null), last = pv.slice(-(R.top.window + 1)), cur = pv[pv.length - 1];
+  const pv = (t.signal_basis === "pct" ? s.pendulum_pct : s.pendulum).filter(v => v != null), last = pv.slice(-(R.top.window + 1)), cur = pv[pv.length - 1];
   const hi = Math.max(...last), lo = Math.min(...last);
   let now = `지금 진자 ${RC.fmt(cur, 1)} · 최근 ${R.top.window}개월 범위 ${RC.fmt(lo, 0)}–${RC.fmt(hi, 0)}. `;
   if (hi >= R.top.from && cur <= hi - R.top.drop) now += "탐욕 꺾임 신호가 켜져 있습니다.";
@@ -288,8 +297,8 @@ async function setupCompare(m, x, dates) {
   if (!equityData) equityData = await fetch("data/equity.json").then(r => r.json()).catch(() => ({ markets: {} }));
   const c = creditData.markets?.[m], e = equityData.markets?.[m], s = x.series, opts = [];
   const add = (group, id, label, data, unit = "", digits = 1) => data?.some(v => v != null) && opts.push({ group, id, label, data, unit, digits });
-  add("온도", "p:pend", "진자 (백분위)", s.pendulum);
-  add("온도", "p:raw", "진자 원점수", s.pendulum_raw);
+  add("온도", "p:pend", "진자 점수", s.pendulum);
+  add("온도", "p:raw", "참고: 진자 예전 백분위", s.pendulum_pct || s.pendulum_raw);
   add("온도", "p:equity", "주식 고유 온도", s.equity_own);
   add("온도", "p:credit", "크레딧 고유 온도", s.credit_own);
   if (e) Object.entries(e.series.blocks).forEach(([k, v]) => add("온도", "e:" + k, `주식 블록: ${k}`, v));
@@ -298,7 +307,7 @@ async function setupCompare(m, x, dates) {
   add("보조지표", "p:heat", "열기 (스프레드·밸류에이션)", x.aux?.series?.heat);
   add("보조지표", "p:econ", "경기 온도", x.aux?.series?.economy);
   if (c) {
-    add("온도", "p:cpage", "크레딧 페이지 점수 (백분위)", c.series.page_pct);
+    add("온도", "p:cpage", "크레딧 페이지 점수", c.series.page);
     Object.entries(c.series.blocks).forEach(([k, v]) => add("온도", "b:" + k, `크레딧 블록: ${k}`, v));
   }
   (x.indices || []).forEach(r => add(`시장 지수 · ${r.kind}`, "idx:" + r.key, r.name, r.hist, "", 2));

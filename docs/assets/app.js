@@ -13,9 +13,11 @@ const RC = (() => {
       items.map(([h, t]) => `<a href="${h}" class="${h === active ? "on" : ""}">${t}</a>`).join("");
   }
 
-  function meter(el, v) {
+  // stages = [[경계, 이름], ...] (진자 원점수 단계). 없으면 백분위 기본 구간
+  const zonesOf = stages => stages ? stages.map(([c], i) => [i ? stages[i - 1][0] : 0, Math.min(c, 100)]) : ZONES;
+  function meter(el, v, stages) {
     const cols = [css("--fear"), css("--fear-bg"), css("--grid"), css("--greed-bg"), css("--greed")];
-    el.innerHTML = `<div class="zones">${ZONES.map(([a, b], i) =>
+    el.innerHTML = `<div class="zones">${zonesOf(stages).map(([a, b], i) =>
       `<span style="width:${b - a}%;background:${cols[i]}"></span>`).join("")}</div>
       ${v == null ? "" : `<div class="pin" style="left:${v}%" aria-label="현재 ${fmt(v)}"></div>`}
       <div class="ticks"><span>← 공포 (0)</span><span>중간</span><span>탐욕 (100) →</span></div>`;
@@ -45,7 +47,8 @@ const RC = (() => {
       const band = (lo, hi, col) => { const t = y.getPixelForValue(hi), b = y.getPixelForValue(lo);
         ctx.fillStyle = col; ctx.fillRect(a.left, t, a.width, b - t); };
       ctx.save();
-      band(0, 20, css("--fear-bg")); band(80, 100, css("--greed-bg"));
+      const [f, g] = c.options.plugins.zoneCut || [20, 80];
+      band(0, f, css("--fear-bg")); band(g, 100, css("--greed-bg"));
       ctx.fillStyle = css("--muted"); ctx.font = "11px sans-serif";
       ctx.fillText("탐욕", a.left + 6, y.getPixelForValue(100) + 12);
       ctx.fillText("공포", a.left + 6, y.getPixelForValue(0) - 5);
@@ -105,9 +108,10 @@ const RC = (() => {
     });
   }
 
-  function tempChart(id, labels, datasets, legend = false) {
+  function tempChart(id, labels, datasets, legend = false, cut = null) {
     const o = base();
     o.scales.y.min = 0; o.scales.y.max = 100;
+    if (cut) o.plugins.zoneCut = cut;
     if (legend) o.plugins.legend = { display: true, position: "top", align: "start",
       labels: { color: css("--text"), boxWidth: 14, boxHeight: 2 } };
     o.plugins.tooltip.callbacks.label = c => `${c.dataset.label || "온도"} ${fmt(c.parsed.y)}`;
@@ -142,6 +146,7 @@ const RC = (() => {
       const c = i.calc, up = i.hot > 0;
       const calc = `<div class="calc"><b>온도 산식</b><ol>
         <li>값 = ${i.formula}. 매월 마지막 관측값을 씁니다(분기 지표는 새 값이 나올 때까지 최대 6개월 유지).</li>
+        ${i.lags?.length ? `<li>발표 시차 반영: ${i.lags.join(", ")}. 날짜는 기준 기간이 아니라 처음 발표된 달입니다(과거 계산에 미래 정보가 섞이지 않도록).</li>` : ""}
         ${c ? `<li>백분위 = 지금 값 ${fmt(i.value, 2)}${i.unit}이 과거 ${c.n}개월(${c.from}~${c.to}) 중 몇 개월보다 높은가.
           ${c.below}개월보다 높음${c.equal ? ` (값이 같은 ${c.equal}개월은 절반만 셈)` : ""} → (${c.below}${c.equal ? ` + 0.5×${c.equal}` : ""}) ÷ ${c.n} × 100 = <b>${fmt(c.pct, 1)}</b></li>
         <li>온도 = ${up ? `백분위 그대로 (값이 오를수록 탐욕 쪽)` : `100 − 백분위 (값이 내릴수록 탐욕 쪽)`} = <b>${fmt(c.temp, 1)}</b></li>`
