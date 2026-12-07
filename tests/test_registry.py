@@ -35,3 +35,10 @@ def test_group_and_block_valid():
 def test_no_secrets_in_registry():
     text = (Path(__file__).resolve().parent.parent / "riskcycle" / "registry.py").read_text()
     assert "api_key=" not in text.lower()
+
+
+def test_common_not_in_scores():
+    """금리·유동성·경기(공통)는 진자 가중치에 들어가지 않는다 (2026-12-07 결정)."""
+    from riskcycle.engine import PENDULUM_W
+    assert "common" not in PENDULUM_W
+    assert abs(sum(PENDULUM_W.values()) - 1) < 1e-9

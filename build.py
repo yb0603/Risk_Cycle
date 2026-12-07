@@ -189,6 +189,28 @@ def timing_targets(m: str, raw: pd.DataFrame, idx_series: dict, rep, is_demo: bo
     return t
 
 
+def periods(flag: pd.Series) -> list[dict]:
+    """True 가 이어진 기간을 [시작, 끝] 목록으로."""
+    out, start, prev = [], None, None
+    for t, v in flag.items():
+        if v and start is None:
+            start = t
+        if not v and start is not None:
+            out.append({"from": f"{start:%Y-%m}", "to": f"{prev:%Y-%m}"}); start = None
+        prev = t
+    if start is not None:
+        out.append({"from": f"{start:%Y-%m}", "to": "진행 중"})
+    # 2개월 이하로 끊긴 기간은 하나로 잇는다 (읽기 쉽게)
+    merged = []
+    for q in out:
+        if merged and merged[-1]["to"] != "진행 중" and \
+                (pd.Period(q["from"], "M") - pd.Period(merged[-1]["to"], "M")).n <= 3:
+            merged[-1]["to"] = q["to"]
+        else:
+            merged.append(dict(q))
+    return merged
+
+
 def main():
     is_demo = "--demo" in sys.argv
     out_dir = Path(sys.argv[sys.argv.index("--out") + 1]) if "--out" in sys.argv else ROOT / "docs" / "data"
@@ -214,6 +236,7 @@ def main():
 
         cm = res.get("common")
         cr = res.get("credit")
+        aux = res["aux"]
         common_js["markets"][m] = {
             "pendulum": {"date": p_date, "pct": p_last, "stage": stage, "posture": posture,
                          "raw": last_val(pend["raw"])[0], "parts": pend["parts"],
@@ -223,7 +246,13 @@ def main():
                        "equity_own": r(res["equity"]["own"]) if "equity" in res else []},
             "common_blocks": {BLOCKS["common"][b]: last_val(cm["blocks"][b])[0] for b in cm["blocks"]} if cm else {},
             "indicators": indicator_rows(raw, res["temps"], m, "common", last),
-            "marks": engine.marks_check(pend["pct"], {g: res[g]["own"] for g in pend["parts"]}) if m == "US" else [],
+            "marks": engine.marks_check(pend["pct"], {"credit": cr["own"] if cr else None, "fuel": aux["fuel"]}) if m == "US" else [],
+            "aux": {"fuel": last_val(aux["fuel"])[0], "economy": last_val(aux["economy"])[0],
+                    "spread": last_val(aux["spread"])[0],
+                    "valuation": last_val(aux["valuation"])[0] if aux["valuation"] is not None else None,
+                    "overheat": bool(aux["overheat"].iloc[-1]) if len(aux["overheat"]) else False,
+                    "periods": periods(aux["overheat"]), "rule": engine.OVERHEAT,
+                    "fuel_series": r(aux["fuel"]), "economy_series": r(aux["economy"])},
             "forward": engine.forward_by_stage(pend["pct"], rep) if rep is not None else [],
             "forward_name": rep_name,
             "indices": idx_rows.get(m, []),
@@ -234,7 +263,7 @@ def main():
             cyc = cr["cycle"].replace("", np.nan).dropna()
             credit_js["markets"][m] = {
                 "page": {"latest": last_val(cr["page"])[0], "own": last_val(cr["own"])[0],
-                         "common": last_val(cm["own"])[0] if cm else None,
+                         "fuel": last_val(aux["fuel"])[0],
                          "pct": last_val(page_pct)[0],
                          "stage": engine.stage_of(np.nan if last_val(page_pct)[0] is None else last_val(page_pct)[0])[0],
                          "cycle": cyc.iloc[-1] if len(cyc) else "", "date": last_val(cr["page"])[1]},

@@ -12,8 +12,10 @@ import pandas as pd
 from .registry import BLOCKS, Indicator
 
 MIN_HISTORY = 60          # 백분위를 내기 위한 최소 이력(개월)
-W_COMMON = 0.25           # 각 페이지 점수에서 공통 묶음 비중
-PENDULUM_W = {"equity": 0.375, "credit": 0.375, "common": 0.25}
+# 2026-12-07 변경(YB 승인): 금리·유동성·경기(공통 블록)는 점수에서 빼고 보조지표로만 본다.
+# 금리 하락·유동성 확대는 탐욕 그 자체가 아니라 '연료'이고, 위험자산 가격이 실제로 뜨거울 때만 과열 경고에 쓴다.
+PENDULUM_W = {"equity": 0.5, "credit": 0.5}
+OVERHEAT = {"fuel": 70, "spread": 80, "valuation": 80}  # 연료(금리·유동성) + 불(좁은 스프레드, 높은 밸류에이션)
 STAGES = [(5, "극단적 공포", "공격 최대 (분할 매수)"), (20, "공포", "공격 쪽으로"),
           (80, "중간", "아무것도 하지 않음"), (95, "탐욕", "수비 쪽으로"),
           (101, "극단적 탐욕", "수비 최대")]
@@ -117,19 +119,23 @@ def build_market(m: str, raw: pd.DataFrame, inds: list[Indicator]) -> dict:
             temps, blocks, gtemp = group_temps(raw, inds, g)
             res[g] = {"temps": temps, "blocks": blocks, "own": gtemp}
             temps_all.update(temps.to_dict("series"))
-    common = res.get("common", {}).get("own")
-
-    def page(g):
-        own = res[g]["own"]
-        if common is None:
-            return own
-        return weighted_available({"own": own, "common": common}, {"own": 1 - W_COMMON, "common": W_COMMON})
-
     for g in ["credit", "equity"]:
         if g in res:
-            res[g]["page"] = page(g)
+            res[g]["page"] = res[g]["own"]   # 페이지 점수 = 그 시장 고유 지표만
 
-    parts = {g: res[g]["own"] for g in ["equity", "credit", "common"] if g in res}
+    # 보조지표: 유동성 환경(연료) = 금리·유동성 블록 평균, 경기 = 경기 블록
+    cb = res.get("common", {}).get("blocks", pd.DataFrame(index=raw.index))
+    fuel_cols = [c for c in ["rates", "liquidity"] if c in cb]
+    fuel = mean_available(cb[fuel_cols]) if fuel_cols else pd.Series(np.nan, index=raw.index)
+    spread = res.get("credit", {}).get("blocks", pd.DataFrame(index=raw.index)).get("spread", pd.Series(np.nan, index=raw.index))
+    val = res.get("equity", {}).get("blocks", pd.DataFrame(index=raw.index)).get("valuation")
+    cond = (fuel >= OVERHEAT["fuel"]) & (spread >= OVERHEAT["spread"])
+    if val is not None:
+        cond &= (val >= OVERHEAT["valuation"]) | val.isna()
+    res["aux"] = {"fuel": fuel, "economy": cb.get("economy", pd.Series(np.nan, index=raw.index)),
+                  "spread": spread, "valuation": val, "overheat": cond & fuel.notna() & spread.notna()}
+
+    parts = {g: res[g]["own"] for g in ["equity", "credit"] if g in res}
     pend_raw = weighted_available(parts, PENDULUM_W)
     if not any(g in res for g in ["equity", "credit"]):
         pend_raw = pend_raw * np.nan
@@ -156,7 +162,7 @@ def marks_check(pct: pd.Series, parts: dict | None = None) -> list[dict]:
             verdict = "불일치"
         out.append({"date": d, "call": label, "expected": "탐욕(수비)" if side == "hot" else "공포(공격)",
                     "pct": None if pd.isna(v) else round(float(v)), "stage": stage_of(v)[0], "verdict": verdict,
-                    "parts": {k: (None if pd.isna(x.get(t, np.nan)) else round(float(x.get(t))))
+                    "parts": {k: (None if x is None or pd.isna(x.get(t, np.nan)) else round(float(x.get(t))))
                               for k, x in (parts or {}).items()}})
     return out
 

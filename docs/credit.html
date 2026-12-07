@@ -10,15 +10,15 @@
 <main>
   <nav class="top" id="nav"></nav>
   <h1>크레딧 사이클</h1>
-  <p class="lead">스프레드·내재 손실·레버리지·대출기준으로 본 신용시장 온도. 크레딧 전용 75% + 공통 25%. <span id="asof"></span></p>
+  <p class="lead">스프레드·내재 손실·레버리지·대출기준으로 본 신용시장 온도. 페이지 점수 = 크레딧 고유 지표만(금리·유동성은 공통 페이지의 보조지표). <span id="asof"></span></p>
   <div class="banner" id="demo" hidden>합성 데이터로 만든 시연 화면입니다. 실제 시장 값이 아닙니다.</div>
   <div class="tabs" id="tabs" role="tablist"></div>
 
   <section class="grid g4">
     <div class="tile"><div class="label">크레딧 페이지 단계</div><div class="stage" id="stage"></div><div class="hint" id="pdate"></div></div>
     <div class="tile"><div class="label">페이지 점수(백분위)</div><div class="value" id="pct"></div><div class="hint">원점수 <span id="latest"></span></div></div>
-    <div class="tile"><div class="label">크레딧 전용 · 75%</div><div class="value" id="own"></div><div class="hint">아래 블록 온도의 평균</div></div>
-    <div class="tile"><div class="label">공통 · 25%</div><div class="value" id="common"></div><div class="hint"><a href="index.html">공통 페이지에서 보기</a></div></div>
+    <div class="tile"><div class="label">크레딧 고유 온도</div><div class="value" id="own"></div><div class="hint">아래 블록 온도의 평균</div></div>
+    <div class="tile"><div class="label">유동성 환경 · 보조지표</div><div class="value" id="common"></div><div class="hint">점수 미반영 · <a href="index.html#cblocks">공통 페이지에서 보기</a></div></div>
   </section>
 
   <section class="card">
@@ -77,7 +77,7 @@ RC.start("credit.json", (m, d) => {
   document.getElementById("pct").textContent = RC.fmt(p.pct);
   document.getElementById("latest").textContent = RC.fmt(p.latest);
   document.getElementById("own").textContent = RC.fmt(p.own);
-  document.getElementById("common").textContent = RC.fmt(p.common);
+  document.getElementById("common").textContent = RC.fmt(p.fuel);
   RC.meter(document.getElementById("meter"), p.pct);
   RC.tempChart("cPage", s.dates, [{ data: s.page_pct, label: "크레딧 페이지", borderColor: RC.css("--text") }]);
 

@@ -10,7 +10,7 @@
 <main class="wide">
   <nav class="top" id="nav"></nav>
   <h1>시장 진자는 지금 어디에 있나</h1>
-  <p class="lead">공포와 탐욕 사이 진자의 위치. 주식 37.5% · 크레딧 37.5% · 공통(금리·유동성·경기) 25%. <span id="asof"></span></p>
+  <p class="lead">공포와 탐욕 사이 진자의 위치. 주식 50% · 크레딧 50%(주식 지표가 들어가기 전까지는 크레딧만). 금리·유동성·경기는 점수에 넣지 않고 보조지표로 봅니다. <span id="asof"></span></p>
   <div class="banner" id="demo" hidden>합성 데이터로 만든 시연 화면입니다. 실제 시장 값이 아닙니다.</div>
   <div class="tabs" id="tabs" role="tablist"></div>
   <div class="layout"><div class="content">
@@ -23,6 +23,7 @@
         <div class="stage" id="stage"></div>
         <div class="small" id="pdate"></div>
         <div class="meter" id="meter"></div>
+        <div class="small" id="rawBoth" style="margin-top:6px"></div>
       </div>
       <div class="tile">
         <div class="label">권장 자세</div>
@@ -36,8 +37,8 @@
 
   <section class="card">
     <h2>진자 추이</h2>
-    <p class="sub">파란 띠 = 공포 구간(20 이하), 빨간 띠 = 탐욕 구간(80 이상). 그래프를 누르면 크게 열리고 원하는 구간을 확대할 수 있습니다.</p>
-    <div class="chart"><canvas id="cPend" role="img" aria-label="진자 백분위 추이"></canvas></div>
+    <p class="sub">검은 선 = 진자(과거 대비 백분위), 회색 선 = 원점수(블록 온도의 단순 평균). 두 선이 크게 벌어지면 백분위가 과장된 것이니 원점수를 함께 보세요. 파란 띠 = 공포(20 이하), 빨간 띠 = 탐욕(80 이상). 그래프를 누르면 크게 열립니다.</p>
+    <div class="chart"><canvas id="cPend" role="img" aria-label="진자 백분위와 원점수 추이"></canvas></div>
   </section>
 
   <section class="card">
@@ -47,13 +48,14 @@
   </section>
 
   <section class="card">
-    <h2>공통 블록 온도</h2>
-    <p class="sub">주식·크레딧 두 페이지 점수에 각각 25%로 들어가는 블록입니다. 온도가 높을수록 돈이 풀리고 위험을 감수하기 쉬운 환경입니다.</p>
+    <h2>유동성·경기 환경 <span class="pill">보조지표 · 점수 미반영</span></h2>
+    <p class="sub">금리 하락과 유동성 확대는 탐욕 그 자체가 아니라 탐욕의 '연료'입니다. 경기가 나빠 금리를 내린 시기는 오히려 공포 국면일 때가 많습니다. 그래서 진자 점수에는 넣지 않고, 연료가 많은데 위험자산 가격도 뜨거울 때만 과열 경고를 켭니다.</p>
     <div class="grid g3" id="cblocks"></div>
+    <div class="tile" id="overheat" style="margin-top:12px"></div>
   </section>
 
   <section class="card">
-    <h2>공통 지표</h2>
+    <h2>보조지표 (금리·유동성·경기)</h2>
     <div class="scroll"><table id="tbl"></table></div>
   </section>
 
@@ -91,8 +93,9 @@
       <summary><b>계산 방법</b></summary>
       <ul class="small">
         <li>지표마다 과거 전 기간 대비 현재 위치를 백분위(온도)로 바꿉니다. 그 시점까지의 데이터만 쓰므로 미래 정보가 섞이지 않습니다. 최소 60개월이 쌓여야 계산합니다.</li>
-        <li>지표 온도 평균 → 블록 온도, 블록 평균 → 공통·주식 전용·크레딧 전용 온도.</li>
-        <li>진자 = 주식 전용 37.5% + 크레딧 전용 37.5% + 공통 25%(공통은 한 번만 반영). 주식 페이지가 준비되기 전에는 남은 요소로 비중을 다시 나눕니다.</li>
+        <li>지표 온도 평균 → 블록 온도, 블록 평균 → 주식 고유·크레딧 고유 온도.</li>
+        <li>원점수 = 주식 고유 50% + 크레딧 고유 50%. 주식 페이지가 준비되기 전에는 크레딧 고유 온도가 원점수입니다.</li>
+        <li>금리·유동성·경기는 점수에서 뺀 보조지표입니다. 유동성 환경(금리·유동성 블록 평균) 70 이상 + 스프레드 블록 80 이상(+ 주식 밸류에이션 80 이상, 2단계 이후)일 때 과열 경고를 켭니다.</li>
         <li>이렇게 합친 원점수를 다시 그 시장의 과거 대비 백분위로 바꾼 값이 진자입니다(최소 36개월). 그래서 구성 요소 온도의 단순 평균과 다를 수 있습니다.</li>
         <li>5단계: 0–5 극단적 공포 · 5–20 공포 · 20–80 중간 · 80–95 탐욕 · 95–100 극단적 탐욕.</li>
       </ul>
@@ -118,8 +121,7 @@
 <script src="assets/chartjs-plugin-zoom.min.js"></script>
 <script src="assets/app.js"></script>
 <script>
-const PART = { equity: ["주식 전용", "equity.html"], credit: ["크레딧 전용", "credit.html"], common: ["공통", "#cblocks"] };
-const W = { equity: 37.5, credit: 37.5, common: 25 };
+const NAME = { US: "미국", KR: "한국" };
 RC.start("common.json", (m, d) => {
   const x = d.markets[m], p = x.pendulum, s = x.series;
   const st = document.getElementById("stage");
@@ -127,16 +129,26 @@ RC.start("common.json", (m, d) => {
   document.getElementById("pdate").textContent = `기준월 ${p.date}`;
   document.getElementById("posture").textContent = p.posture;
   RC.meter(document.getElementById("meter"), p.pct);
+  document.getElementById("rawBoth").innerHTML = "원점수 " + Object.entries(d.markets).map(([k, v]) =>
+    `<b>${NAME[k]}</b> ${RC.fmt(v.pendulum.raw, 1)} <span class="small">(백분위 ${RC.fmt(v.pendulum.pct, 0)})</span>`).join(" · ");
 
-  document.getElementById("parts").innerHTML = ["equity", "credit", "common"].map(k => {
-    const v = p.parts_latest[k], [label, href] = PART[k];
-    return `<a class="tile" href="${href}" style="text-decoration:none;color:inherit">
-      <div class="label">${label} · 비중 ${W[k]}%</div>
-      <div class="value">${v == null ? "준비 중" : RC.fmt(v)}</div>
-      <div class="hint">${v == null ? "2단계에서 추가 예정. 지금은 나머지 요소로 계산" : "0–100 온도"}</div></a>`;
-  }).join("");
+  const a = x.aux || {};
+  const tile = (href, label, v, hint) => `<a class="tile" href="${href}" style="text-decoration:none;color:inherit">
+      <div class="label">${label}</div><div class="value">${v}</div><div class="hint">${hint}</div></a>`;
+  const eq = p.parts_latest.equity, cr = p.parts_latest.credit;
+  document.getElementById("parts").innerHTML =
+    tile("equity.html", "주식 고유 · 비중 50%", eq == null ? "준비 중" : RC.fmt(eq), eq == null ? "2단계에서 추가 예정. 지금은 크레딧만으로 계산" : "0–100 온도") +
+    tile("credit.html", `크레딧 고유 · 비중 ${eq == null ? 100 : 50}%`, RC.fmt(cr), "0–100 온도") +
+    tile("#cblocks", "유동성 환경 · 보조지표", RC.fmt(a.fuel), a.overheat ? "⚠ 과열 경고 켜짐" : "점수 미반영. 과열 경고에만 사용");
 
-  RC.tempChart("cPend", s.dates, [{ data: s.pendulum, label: "진자", borderColor: RC.css("--text") }]);
+  RC.tempChart("cPend", s.dates, [{ data: s.pendulum, label: "진자(백분위)", borderColor: RC.css("--text") },
+    { data: s.pendulum_raw, label: "원점수", borderColor: RC.css("--neutral"), borderWidth: 1.5 }], true);
+
+  const R = a.rule || {}, ps = a.periods || [];
+  document.getElementById("overheat").innerHTML = `<div class="label">과열 경고 (연료 + 불)</div>
+    <div class="value" style="font-size:20px">${a.overheat ? "⚠ 켜짐" : "꺼짐"}</div>
+    <div class="hint">조건: 유동성 환경 ${R.fuel} 이상(지금 ${RC.fmt(a.fuel)}) + 스프레드 블록 ${R.spread} 이상(지금 ${RC.fmt(a.spread)})${a.valuation == null ? " · 주식 밸류에이션 조건은 2단계에서 추가" : ` + 밸류에이션 ${R.valuation} 이상(지금 ${RC.fmt(a.valuation)})`}</div>
+    <div class="hint" style="margin-top:4px">과거 경고 기간: ${ps.length ? ps.map(q => q.from === q.to ? q.from : `${q.from}~${q.to}`).join(", ") : "없음"}</div>`;
 
   document.getElementById("cblocks").innerHTML = Object.entries(x.common_blocks).map(([k, v]) =>
     `<div class="tile"><div class="label">${k}</div><div class="value">${RC.fmt(v)}</div>
@@ -149,10 +161,10 @@ RC.start("common.json", (m, d) => {
   const mc = document.getElementById("marksCard");
   mc.hidden = !x.marks?.length;
   if (x.marks?.length) document.getElementById("marks").innerHTML =
-    `<tr><th>시점</th><th>막스의 판단</th><th class="hide-m">기대</th><th class="num">진자</th><th class="num hide-m">크레딧 전용</th><th class="num hide-m">공통</th><th>결과</th></tr>` +
+    `<tr><th>시점</th><th>막스의 판단</th><th class="hide-m">기대</th><th class="num">진자</th><th class="num hide-m">크레딧 고유</th><th class="num hide-m">유동성 환경</th><th>결과</th></tr>` +
     x.marks.map(r => `<tr><td>${r.date}</td><td>${r.call}</td><td class="hide-m">${r.expected}</td>
       <td class="num">${r.pct == null ? "–" : RC.fmt(r.pct)}<div class="small">${r.stage || ""}</div></td>
-      <td class="num hide-m">${RC.fmt(r.parts?.credit)}</td><td class="num hide-m">${RC.fmt(r.parts?.common)}</td>
+      <td class="num hide-m">${RC.fmt(r.parts?.credit)}</td><td class="num hide-m">${RC.fmt(r.parts?.fuel)}</td>
       <td><span class="pill">${r.verdict}</span></td></tr>`).join("");
 
   renderTiming(x.timing, p, s);
@@ -247,14 +259,16 @@ async function setupCompare(m, x, dates) {
   const c = creditData.markets?.[m], s = x.series, opts = [];
   const add = (group, id, label, data, unit = "", digits = 1) => data?.some(v => v != null) && opts.push({ group, id, label, data, unit, digits });
   add("온도", "p:pend", "진자 (백분위)", s.pendulum);
-  add("온도", "p:credit", "크레딧 전용 온도", s.credit_own);
-  add("온도", "p:common", "공통 온도", s.common);
+  add("온도", "p:raw", "진자 원점수", s.pendulum_raw);
+  add("온도", "p:credit", "크레딧 고유 온도", s.credit_own);
+  add("보조지표", "p:fuel", "유동성 환경 온도", x.aux?.fuel_series);
+  add("보조지표", "p:econ", "경기 온도", x.aux?.economy_series);
   if (c) {
     add("온도", "p:cpage", "크레딧 페이지 점수 (백분위)", c.series.page_pct);
     Object.entries(c.series.blocks).forEach(([k, v]) => add("온도", "b:" + k, `크레딧 블록: ${k}`, v));
   }
   (x.indices || []).forEach(r => add(`시장 지수 · ${r.kind}`, "idx:" + r.key, r.name, r.hist, "", 2));
-  x.indicators.forEach(i => add("공통 지표 (값)", "i:" + i.key, i.name, i.hist.value, i.unit, 2));
+  x.indicators.forEach(i => add("보조지표 (값)", "i:" + i.key, i.name, i.hist.value, i.unit, 2));
   c?.indicators.forEach(i => add("크레딧 지표 (값)", "i:" + i.key, i.name, i.hist.value, i.unit, 2));
   CMP = { ...CMP, m, opts, dates };
   const groups = [...new Set(opts.map(o => o.group))];
