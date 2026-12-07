@@ -15,7 +15,45 @@ MIN_HISTORY = 60          # 백분위를 내기 위한 최소 이력(개월)
 # 2026-12-07 변경(YB 승인): 금리·유동성·경기(공통 블록)는 점수에서 빼고 보조지표로만 본다.
 # 금리 하락·유동성 확대는 탐욕 그 자체가 아니라 '연료'이고, 위험자산 가격이 실제로 뜨거울 때만 과열 경고에 쓴다.
 PENDULUM_W = {"equity": 0.5, "credit": 0.5}
-OVERHEAT = {"fuel": 70, "spread": 80, "valuation": 80}  # 연료(금리·유동성) + 불(좁은 스프레드, 높은 밸류에이션)
+# 과열 경고 v2 (2026-12-07, 결과를 보기 전에 정한 규칙)
+#   연료 = '경제 대비 유동성' 블록 온도(금리−성장률, M2−GDP 증가율, 금융여건, 신용/GDP 갭)의 3개월 평균
+#   연료 기억 = 지난 24개월 동안의 연료 최고값 (돈이 먼저 풀리고 1~2년 뒤 자산이 과열되는 시차)
+#   열기 = 스프레드 블록과 주식 밸류에이션 블록의 평균
+#   과열 점수 = √(연료 기억 × 열기)  → 둘 중 하나만 높으면 점수가 크게 오르지 않는다
+#   단계: 80 이상 경고 / 70~80 주의 / 60~70 관찰 / 60 미만 없음
+OVERHEAT = {"fuel_window": 24, "fuel_smooth": 3, "levels": [(80, "경고"), (70, "주의"), (60, "관찰")]}
+OVERHEAT_CHECK = [  # 검증 시점: 결과를 보기 전에 정함
+    ("US", "1999-06", "2000-03", "on", "닷컴 버블"), ("US", "2006-06", "2007-06", "on", "신용 버블"),
+    ("US", "2021-03", "2021-12", "on", "코로나 유동성 랠리"), ("US", "2009-01", "2009-06", "off", "금융위기 바닥"),
+    ("US", "2020-03", "2020-05", "off", "코로나 폭락"),
+    ("KR", "2007-06", "2007-10", "on", "2007 코스피 과열"), ("KR", "2021-03", "2021-08", "on", "코로나 유동성 랠리"),
+    ("KR", "2008-10", "2009-03", "off", "금융위기 바닥"), ("KR", "2020-03", "2020-05", "off", "코로나 폭락"),
+]
+
+
+def overheat_level(v: float) -> str:
+    if pd.isna(v):
+        return ""
+    for cut, name in OVERHEAT["levels"]:
+        if v >= cut:
+            return name
+    return "없음"
+
+
+def overheat_check(m: str, score: pd.Series) -> list[dict]:
+    out = []
+    for mk, a, b, want, label in OVERHEAT_CHECK:
+        if mk != m:
+            continue
+        x = score.loc[pd.Timestamp(a) + pd.offsets.MonthEnd(0): pd.Timestamp(b) + pd.offsets.MonthEnd(0)].dropna()
+        if x.empty:
+            out.append({"from": a, "to": b, "label": label, "want": want, "max": None, "level": "", "ok": None})
+            continue
+        lvl = overheat_level(x.max())
+        ok = lvl in ("경고", "주의") if want == "on" else lvl in ("없음", "관찰")
+        out.append({"from": a, "to": b, "label": label, "want": want, "max": round(float(x.max()), 1),
+                    "level": lvl, "ok": bool(ok)})
+    return out
 STAGES = [(5, "극단적 공포", "공격 최대 (분할 매수)"), (20, "공포", "공격 쪽으로"),
           (80, "중간", "아무것도 하지 않음"), (95, "탐욕", "수비 쪽으로"),
           (101, "극단적 탐욕", "수비 최대")]
@@ -125,15 +163,17 @@ def build_market(m: str, raw: pd.DataFrame, inds: list[Indicator]) -> dict:
 
     # 보조지표: 유동성 환경(연료) = 금리·유동성 블록 평균, 경기 = 경기 블록
     cb = res.get("common", {}).get("blocks", pd.DataFrame(index=raw.index))
-    fuel_cols = [c for c in ["rates", "liquidity"] if c in cb]
-    fuel = mean_available(cb[fuel_cols]) if fuel_cols else pd.Series(np.nan, index=raw.index)
-    spread = res.get("credit", {}).get("blocks", pd.DataFrame(index=raw.index)).get("spread", pd.Series(np.nan, index=raw.index))
-    val = res.get("equity", {}).get("blocks", pd.DataFrame(index=raw.index)).get("valuation")
-    cond = (fuel >= OVERHEAT["fuel"]) & (spread >= OVERHEAT["spread"])
-    if val is not None:
-        cond &= (val >= OVERHEAT["valuation"]) | val.isna()
-    res["aux"] = {"fuel": fuel, "economy": cb.get("economy", pd.Series(np.nan, index=raw.index)),
-                  "spread": spread, "valuation": val, "overheat": cond & fuel.notna() & spread.notna()}
+    nan = pd.Series(np.nan, index=raw.index)
+    fuel = cb["excess"] if "excess" in cb else nan
+    fuel_s = fuel.rolling(OVERHEAT["fuel_smooth"], min_periods=1).mean()
+    fuel_mem = fuel_s.rolling(OVERHEAT["fuel_window"], min_periods=1).max()
+    spread = res.get("credit", {}).get("blocks", pd.DataFrame(index=raw.index)).get("spread", nan)
+    val = res.get("equity", {}).get("blocks", pd.DataFrame(index=raw.index)).get("valuation", nan)
+    heat = mean_available(pd.DataFrame({"spread": spread, "valuation": val}))
+    score = np.sqrt(fuel_mem * heat)
+    res["aux"] = {"fuel": fuel, "fuel_mem": fuel_mem, "heat": heat, "score": score,
+                  "economy": cb.get("economy", nan), "rates": cb.get("rates", nan), "liquidity": cb.get("liquidity", nan),
+                  "spread": spread, "valuation": val}
 
     parts = {g: res[g]["own"] for g in ["equity", "credit"] if g in res}
     pend_raw = weighted_available(parts, PENDULUM_W)

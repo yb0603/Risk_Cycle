@@ -277,9 +277,42 @@ def kr_erp() -> pd.Series:
     return (x - y).dropna()
 
 
+# ---------------------------------------------------------------- 경제 대비 유동성
+def _ngdp_growth(cty: str) -> pd.Series:
+    """명목 GDP 전년 동기 대비 증가율(%), 분기 → 월."""
+    if cty == "US":
+        g = _fred_raw("GDP")
+    else:
+        g = _ecos_raw("200Y107", "Q", "10601")
+    return monthly(g.pct_change(4, fill_method=None) * 100)
+
+
+def r_minus_g(cty: str) -> pd.Series:
+    r = fred("DGS10") if cty == "US" else ecos(("817Y002", "D", "010220000"))
+    x, y = r.align(_ngdp_growth(cty).ffill(limit=FFILL), join="inner")
+    return (x - y).dropna()
+
+
+def m2_minus_gdp(cty: str) -> pd.Series:
+    m2 = fred_pct("M2SL", 12) if cty == "US" else ecos_pct(("161Y005", "M", "BBHS00"), 12)
+    x, y = m2.align(_ngdp_growth(cty).ffill(limit=FFILL), join="inner")
+    return (x - y).dropna()
+
+
+BIS_GAP = "https://stats.bis.org/api/v2/data/dataflow/BIS/WS_CREDIT_GAP/1.0/Q.{cty}.P.A.C?format=csv"
+
+
+def bis_gap(cty: str) -> pd.Series:
+    """BIS 민간 비금융부문 신용/GDP 갭(%p, 실제 비율 − HP 추세)."""
+    df = pd.read_csv(io.StringIO(_get(BIS_GAP.format(cty=cty), f"bis_gap_{cty}.csv")))
+    idx = pd.PeriodIndex(df["TIME_PERIOD"], freq="Q").to_timestamp(how="end").normalize()
+    return monthly(pd.Series(df["OBS_VALUE"].astype(float).values, index=idx).sort_index())
+
+
 FUNCS = {f.__name__: f for f in [fred, fred_diff, fred_ratio, fred_pct, fred_chg,
                                   ecos, ecos_diff, ecos_pct, kr_unemp_chg, bis_credit,
-                                  us_cape, us_erp, kospi_vol, kr_buffett, kr_margin, kr_erp]}
+                                  us_cape, us_erp, kospi_vol, kr_buffett, kr_margin, kr_erp,
+                                  r_minus_g, m2_minus_gdp, bis_gap]}
 
 
 def load(fetch: tuple) -> pd.Series:

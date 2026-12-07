@@ -50,9 +50,14 @@
 
   <section class="card">
     <h2>유동성·경기 환경 <span class="pill">보조지표 · 점수 미반영</span></h2>
-    <p class="sub">금리 하락과 유동성 확대는 탐욕 그 자체가 아니라 탐욕의 '연료'입니다. 경기가 나빠 금리를 내린 시기는 오히려 공포 국면일 때가 많습니다. 그래서 진자 점수에는 넣지 않고, 연료가 많은데 위험자산 가격도 뜨거울 때만 과열 경고를 켭니다.</p>
+    <p class="sub">금리 하락과 유동성 확대는 탐욕 그 자체가 아니라 탐욕의 '연료'입니다. 경기가 나빠 금리를 내린 시기는 오히려 공포 국면일 때가 많습니다. 그래서 진자 점수에는 넣지 않고, 연료(지난 2년 동안 경제 대비 유동성이 얼마나 넘쳤나)와 열기(지금 스프레드·밸류에이션이 얼마나 뜨거운가)를 곱해 과열 경고 점수를 냅니다.</p>
     <div class="grid g3" id="cblocks"></div>
     <div class="tile" id="overheat" style="margin-top:12px"></div>
+    <h3 style="margin-top:16px">과열 경고 점수 추이</h3>
+    <div class="chart"><canvas id="cOh"></canvas></div>
+    <h3 style="margin-top:16px">현실 검증 <span class="pill">결과를 보기 전에 정한 시점</span></h3>
+    <p class="sub">켜져야 할 때(버블)는 '주의' 이상, 꺼져야 할 때(폭락·바닥)는 '관찰' 이하이면 맞음으로 봅니다. 기간 중 가장 높은 점수를 씁니다.</p>
+    <div class="scroll"><table id="ohCheck"></table></div>
   </section>
 
   <section class="card">
@@ -150,16 +155,29 @@ RC.start("common.json", (m, d) => {
   document.getElementById("parts").innerHTML =
     tile("equity.html", "주식 고유 · 비중 50%", eq == null ? "준비 중" : RC.fmt(eq), eq == null ? "2단계에서 추가 예정. 지금은 크레딧만으로 계산" : "0–100 온도") +
     tile("credit.html", `크레딧 고유 · 비중 ${eq == null ? 100 : 50}%`, RC.fmt(cr), "0–100 온도") +
-    tile("#cblocks", "유동성 환경 · 보조지표", RC.fmt(a.fuel), a.overheat ? "⚠ 과열 경고 켜짐" : "점수 미반영. 과열 경고에만 사용");
+    tile("#cblocks", "유동성 환경 · 보조지표", RC.fmt(a.fuel), `과열 경고 ${RC.fmt(a.score)} (${a.level || "-"})`);
 
   RC.tempChart("cPend", s.dates, [{ data: s.pendulum, label: "진자(백분위)", borderColor: RC.css("--text") },
     { data: s.pendulum_raw, label: "원점수", borderColor: RC.css("--neutral"), borderWidth: 1.5 }], true);
 
-  const R = a.rule || {}, ps = a.periods || [];
-  document.getElementById("overheat").innerHTML = `<div class="label">과열 경고 (연료 + 불)</div>
-    <div class="value" style="font-size:20px">${a.overheat ? "⚠ 켜짐" : "꺼짐"}</div>
-    <div class="hint">조건: 유동성 환경 ${R.fuel} 이상(지금 ${RC.fmt(a.fuel)}) + 스프레드 블록 ${R.spread} 이상(지금 ${RC.fmt(a.spread)})${a.valuation == null ? " · 주식 밸류에이션 조건은 2단계에서 추가" : ` + 밸류에이션 ${R.valuation} 이상(지금 ${RC.fmt(a.valuation)})`}</div>
-    <div class="hint" style="margin-top:4px">과거 경고 기간: ${ps.length ? ps.map(q => q.from === q.to ? q.from : `${q.from}~${q.to}`).join(", ") : "없음"}</div>`;
+  const R = a.rule || {}, ps = a.periods || {}, warn = a.level === "경고" || a.level === "주의";
+  const lv = (R.levels || []).map(([c, n]) => `${n} ${c}+`).join(" · ");
+  const per = k => (ps[k] || []).map(q => q.from === q.to ? q.from : `${q.from}~${q.to}`).join(", ") || "없음";
+  document.getElementById("overheat").innerHTML = `<div class="label">과열 경고 점수 (연료 × 열기)</div>
+    <div class="value" style="font-size:20px">${RC.fmt(a.score)} <span class="small">${warn ? "⚠ " : ""}${a.level || "-"}</span></div>
+    <div class="hint">점수 = √(연료 × 열기). 연료 = 경제 대비 유동성 블록(3개월 평균)의 지난 ${R.fuel_window}개월 최고치 ${RC.fmt(a.fuel_mem)} (지금 ${RC.fmt(a.fuel)}) · 열기 = 스프레드 블록 ${RC.fmt(a.spread)}와 밸류에이션 블록 ${RC.fmt(a.valuation)}의 평균 ${RC.fmt(a.heat)}</div>
+    <div class="hint">단계: ${lv} · 그 아래는 '없음'. 기준월 ${a.date || "-"}</div>
+    <div class="hint" style="margin-top:4px">과거 '경고' 기간: ${per("경고")}</div>
+    <div class="hint">과거 '주의' 이상 기간: ${per("주의")}</div>`;
+  const os = a.series || {};
+  RC.tempChart("cOh", s.dates, [{ data: os.score, label: "과열 경고 점수", borderColor: RC.css("--text") },
+    { data: os.fuel_mem, label: "연료 (24개월 최고)", borderColor: RC.css("--neutral"), borderWidth: 1.5 },
+    { data: os.heat, label: "열기 (스프레드·밸류에이션)", borderColor: RC.css("--s2"), borderWidth: 1.5 }], true);
+  const ck = a.check || [];
+  document.getElementById("ohCheck").innerHTML = ck.length ? `<tr><th>시점</th><th>기간</th><th>기대</th><th class="num">최고 점수</th><th>단계</th><th>결과</th></tr>` +
+    ck.map(c => `<tr><td>${c.label}</td><td>${c.from}~${c.to}</td><td>${c.want === "on" ? "켜짐" : "꺼짐"}</td>
+      <td class="num">${RC.fmt(c.max)}</td><td>${c.level || "-"}</td><td>${c.ok == null ? "자료 없음" : c.ok ? "✓ 맞음" : "✗ 틀림"}</td></tr>`).join("") +
+    `<tr><td colspan="6" class="small">맞음 ${ck.filter(c => c.ok).length} / ${ck.filter(c => c.ok != null).length}</td></tr>` : "<tr><td>검증 시점 없음</td></tr>";
 
   document.getElementById("cblocks").innerHTML = Object.entries(x.common_blocks).map(([k, v]) =>
     `<div class="tile"><div class="label">${k}</div><div class="value">${RC.fmt(v)}</div>
@@ -275,8 +293,10 @@ async function setupCompare(m, x, dates) {
   add("온도", "p:equity", "주식 고유 온도", s.equity_own);
   add("온도", "p:credit", "크레딧 고유 온도", s.credit_own);
   if (e) Object.entries(e.series.blocks).forEach(([k, v]) => add("온도", "e:" + k, `주식 블록: ${k}`, v));
-  add("보조지표", "p:fuel", "유동성 환경 온도", x.aux?.fuel_series);
-  add("보조지표", "p:econ", "경기 온도", x.aux?.economy_series);
+  add("보조지표", "p:oh", "과열 경고 점수", x.aux?.series?.score);
+  add("보조지표", "p:fuel", "경제 대비 유동성 온도 (연료)", x.aux?.series?.fuel);
+  add("보조지표", "p:heat", "열기 (스프레드·밸류에이션)", x.aux?.series?.heat);
+  add("보조지표", "p:econ", "경기 온도", x.aux?.series?.economy);
   if (c) {
     add("온도", "p:cpage", "크레딧 페이지 점수 (백분위)", c.series.page_pct);
     Object.entries(c.series.blocks).forEach(([k, v]) => add("온도", "b:" + k, `크레딧 블록: ${k}`, v));

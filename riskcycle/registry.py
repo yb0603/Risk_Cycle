@@ -33,7 +33,7 @@ class Indicator:
 GROUPS = {"common": "공통", "equity": "주식", "credit": "크레딧"}
 
 BLOCKS = {
-    "common": {"rates": "금리", "liquidity": "유동성", "economy": "경기"},
+    "common": {"rates": "금리", "liquidity": "유동성", "economy": "경기", "excess": "경제 대비 유동성(연료)"},
     "credit": {"spread": "스프레드", "excess": "내재 vs 실제 손실",
                "leverage": "레버리지·인수금융", "lending": "대출기준·발행"},
     "equity": {"valuation": "밸류에이션", "erp": "주식 위험 프리미엄", "sentiment": "심리·수급"},
@@ -54,6 +54,14 @@ REGISTRY: list[Indicator] = [
       "양적완화(+)·긴축(−)", "FRED WALCL", status="신규"),
     I("us_unemp", "US", "common", "economy", "실업률 12개월 변화", -1, ("fred_chg", "UNRATE", 12), "%p",
       "실업률이 오르기 시작하면 경기 둔화", "FRED UNRATE", status="이동"),
+    I("us_r_g", "US", "common", "excess", "10년 금리 − 명목 성장률 (r − g)", -1, ("r_minus_g", "US"), "%p",
+      "금리가 경제 성장률보다 낮을수록 돈 빌리기 쉬운 환경", "FRED DGS10, GDP", status="신규", stale=12),
+    I("us_m2_gdp", "US", "common", "excess", "M2 증가율 − 명목 GDP 증가율", 1, ("m2_minus_gdp", "US"), "%p",
+      "경제가 필요로 하는 것보다 더 풀린 돈", "FRED M2SL, GDP", status="신규", stale=12),
+    I("us_nfci", "US", "common", "excess", "시카고 연은 금융여건지수 (NFCI)", -1, ("fred", "NFCI"), "",
+      "0보다 낮으면 평균보다 느슨한 금융여건", "FRED NFCI", status="신규"),
+    I("us_gap", "US", "common", "excess", "민간신용/GDP 갭 (BIS)", 1, ("bis_gap", "US"), "%p",
+      "장기 추세보다 신용이 얼마나 빨리 늘었나", "BIS 신용갭 통계", status="신규", stale=12),
     # ================================================================ 공통 · 한국
     I("kr_real10", "KR", "common", "rates", "국고 10년 − 기대인플레이션", -1,
       ("ecos_diff", ("817Y002", "D", "010220000"), ("511Y003", "M", "FMB")), "%p",
@@ -92,6 +100,14 @@ REGISTRY: list[Indicator] = [
       "실제 주가 흔들림(연율). 낮을수록 안일", "ECOS 802Y001", status="신규"),
     I("kr_margin", "KR", "equity", "sentiment", "신용융자 잔고 / 시가총액", 1, ("kr_margin",), "%",
       "빚내서 주식을 사는 정도", "ECOS 901Y056, 901Y014", status="신규"),
+
+    # ================================================================ 공통 · 한국 · 경제 대비 유동성
+    I("kr_r_g", "KR", "common", "excess", "국고 10년 − 명목 성장률 (r − g)", -1, ("r_minus_g", "KR"), "%p",
+      "금리가 경제 성장률보다 낮을수록 돈 빌리기 쉬운 환경", "ECOS 817Y002, 200Y107", status="신규", stale=12),
+    I("kr_m2_gdp", "KR", "common", "excess", "M2 증가율 − 명목 GDP 증가율", 1, ("m2_minus_gdp", "KR"), "%p",
+      "경제가 필요로 하는 것보다 더 풀린 돈", "ECOS 161Y005, 200Y107", status="신규", stale=12),
+    I("kr_gap", "KR", "common", "excess", "민간신용/GDP 갭 (BIS)", 1, ("bis_gap", "KR"), "%p",
+      "장기 추세보다 신용이 얼마나 빨리 늘었나", "BIS 신용갭 통계", status="신규", stale=12),
 
     # ================================================================ 크레딧 · 미국
     I("us_aaa", "US", "credit", "spread", "우량 프리미엄 (Aaa − 10년 국채)", -1, ("fred", "AAA10Y"), "%p",

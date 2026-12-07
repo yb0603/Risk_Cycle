@@ -18,7 +18,7 @@
     <div class="tile"><div class="label">주식 페이지 단계</div><div class="stage" id="stage"></div><div class="hint" id="pdate"></div></div>
     <div class="tile"><div class="label">페이지 점수(백분위)</div><div class="value" id="pct"></div><div class="hint">원점수 <span id="latest"></span></div></div>
     <div class="tile"><div class="label">밸류에이션 블록</div><div class="value" id="val"></div><div class="hint">과열 경고 조건(80 이상)에 쓰임</div></div>
-    <div class="tile"><div class="label">과열 경고 (연료 + 불)</div><div class="value" id="oh"></div><div class="hint">유동성 환경 <span id="fuel"></span> · <a href="index.html#cblocks">조건 보기</a></div></div>
+    <div class="tile"><div class="label">과열 경고 점수 (연료 × 열기)</div><div class="value" id="oh"></div><div class="hint">경제 대비 유동성 <span id="fuel"></span> · <a href="index.html#cblocks">조건 보기</a></div></div>
   </section>
 
   <section class="card">
@@ -68,7 +68,7 @@ RC.start("equity.json", (m, d) => {
   document.getElementById("pct").textContent = RC.fmt(p.pct);
   document.getElementById("latest").textContent = RC.fmt(p.latest);
   document.getElementById("val").textContent = RC.fmt(x.blocks["밸류에이션"]);
-  document.getElementById("oh").textContent = p.overheat ? "⚠ 켜짐" : "꺼짐";
+  document.getElementById("oh").textContent = `${RC.fmt(p.overheat)} · ${p.overheat_level || "-"}`;
   document.getElementById("fuel").textContent = RC.fmt(p.fuel);
   RC.meter(document.getElementById("meter"), p.pct);
   RC.tempChart("cPage", s.dates, [{ data: s.page_pct, label: "주식 페이지(백분위)", borderColor: RC.css("--text") },

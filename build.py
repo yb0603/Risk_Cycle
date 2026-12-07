@@ -70,7 +70,7 @@ NAMES = {
     "010220000": "국고채 10년 금리", "010200000": "국고채 3년 금리", "010300000": "회사채 AA- 3년 금리",
     "010320000": "회사채 BBB- 3년 금리", "010502000": "CD 91일 금리", "010503000": "CP 91일 금리",
     "FMB": "기대인플레이션율", "BBHS00": "M2 통화량", "I16E": "선행지수 순환변동치",
-    "AA01": "대출태도지수(대기업)", "BB01": "신용위험지수(대기업)",
+    "NFCI": "시카고 연은 금융여건지수(높을수록 긴축)", "AA01": "대출태도지수(대기업)", "BB01": "신용위험지수(대기업)",
 }
 
 
@@ -104,6 +104,14 @@ def formula(fetch) -> str:
     }
     if f in custom:
         return custom[f]
+    if f == "r_minus_g":
+        return ("10년 국채 금리 − 명목 GDP 전년 대비 성장률 (FRED DGS10, GDP)" if a[0] == "US"
+                else "국고 10년 금리 − 명목 GDP 전년 대비 성장률 (ECOS 817Y002, 200Y107)")
+    if f == "m2_minus_gdp":
+        return ("M2 전년 대비 증가율 − 명목 GDP 전년 대비 성장률 (FRED M2SL, GDP)" if a[0] == "US"
+                else "M2 전년 대비 증가율 − 명목 GDP 전년 대비 성장률 (ECOS 161Y005, 200Y107)")
+    if f == "bis_gap":
+        return "민간 비금융부문 신용/GDP 비율 − 그 장기 추세(HP 필터) (BIS 신용갭 통계, 분기)"
     if f == "bis_credit":
         return "비금융기업 신용 잔액 ÷ GDP × 100 (BIS 총신용 통계, 분기)"
     return str(fetch)
@@ -221,6 +229,23 @@ def periods(flag: pd.Series) -> list[dict]:
     return merged
 
 
+def overheat_js(m: str, aux: dict) -> dict:
+    """과열 경고 v2: 연료(과거 24개월 최고) × 열기(현재) 점수와 검증표."""
+    sc = aux["score"]
+    v, d = last_val(sc)
+    lv = lambda k: last_val(aux[k])[0] if aux.get(k) is not None else None
+    levels = {}
+    for cut, name in engine.OVERHEAT["levels"]:
+        levels[name] = periods(sc >= cut)
+    return {"score": v, "date": d, "level": engine.overheat_level(np.nan if v is None else v),
+            "fuel": lv("fuel"), "fuel_mem": lv("fuel_mem"), "heat": lv("heat"),
+            "spread": lv("spread"), "valuation": lv("valuation"), "economy": lv("economy"),
+            "rates": lv("rates"), "liquidity": lv("liquidity"),
+            "rule": engine.OVERHEAT, "periods": levels, "check": engine.overheat_check(m, sc),
+            "series": {"score": r(sc), "fuel": r(aux["fuel"]), "fuel_mem": r(aux["fuel_mem"]), "heat": r(aux["heat"]),
+                       "economy": r(aux["economy"])}}
+
+
 def pend_calc(res: dict, pend: dict) -> dict:
     raw_s = pend["raw"].dropna()
     if raw_s.empty:
@@ -285,12 +310,7 @@ def main():
             "common_blocks": {BLOCKS["common"][b]: last_val(cm["blocks"][b])[0] for b in cm["blocks"]} if cm else {},
             "indicators": indicator_rows(raw, res["temps"], m, "common", last),
             "marks": engine.marks_check(pend["pct"], {"credit": cr["own"] if cr else None, "fuel": aux["fuel"]}) if m == "US" else [],
-            "aux": {"fuel": last_val(aux["fuel"])[0], "economy": last_val(aux["economy"])[0],
-                    "spread": last_val(aux["spread"])[0],
-                    "valuation": last_val(aux["valuation"])[0] if aux["valuation"] is not None else None,
-                    "overheat": bool(aux["overheat"].iloc[-1]) if len(aux["overheat"]) else False,
-                    "periods": periods(aux["overheat"]), "rule": engine.OVERHEAT,
-                    "fuel_series": r(aux["fuel"]), "economy_series": r(aux["economy"])},
+            "aux": overheat_js(m, aux),
             "forward": engine.forward_by_stage(pend["pct"], rep) if rep is not None else [],
             "forward_name": rep_name,
             "indices": idx_rows.get(m, []),
@@ -301,7 +321,8 @@ def main():
             cyc = cr["cycle"].replace("", np.nan).dropna()
             credit_js["markets"][m] = {
                 "page": {"latest": last_val(cr["page"])[0], "own": last_val(cr["own"])[0],
-                         "fuel": last_val(aux["fuel"])[0],
+                         "fuel": last_val(aux["fuel"])[0], "overheat": last_val(aux["score"])[0],
+                         "overheat_level": engine.overheat_level(np.nan if last_val(aux["score"])[0] is None else last_val(aux["score"])[0]),
                          "pct": last_val(page_pct)[0],
                          "stage": engine.stage_of(np.nan if last_val(page_pct)[0] is None else last_val(page_pct)[0])[0],
                          "cycle": cyc.iloc[-1] if len(cyc) else "", "date": last_val(cr["page"])[1]},
@@ -321,7 +342,8 @@ def main():
                 "page": {"latest": last_val(eqg["page"])[0], "own": last_val(eqg["own"])[0],
                          "fuel": last_val(aux["fuel"])[0], "pct": last_val(page_pct)[0],
                          "stage": engine.stage_of(np.nan if last_val(page_pct)[0] is None else last_val(page_pct)[0])[0],
-                         "date": last_val(eqg["page"])[1], "overheat": common_js["markets"][m]["aux"]["overheat"]},
+                         "date": last_val(eqg["page"])[1], "overheat": common_js["markets"][m]["aux"]["score"],
+                         "overheat_level": common_js["markets"][m]["aux"]["level"]},
                 "blocks": {BLOCKS["equity"][b]: last_val(eqg["blocks"][b])[0] for b in eqg["blocks"]},
                 "series": {"dates": dates, "page": r(eqg["page"]), "page_pct": r(page_pct), "own": r(eqg["own"]),
                            "blocks": {BLOCKS["equity"][b]: r(eqg["blocks"][b]) for b in eqg["blocks"]},
