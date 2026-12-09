@@ -1,6 +1,8 @@
 """데이터 출처 확인용 (수동 실행). 키는 출력하지 않는다.
 2026-12-09: 가치 축 설계용 출처 확인 (연준 EBP, Shiller 장기 자료, FINRA 마진, KRX 접근성)."""
 import io, os, re, sys
+import subprocess
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", "openpyxl"])
 import numpy as np, pandas as pd, requests
 
 UA = {"User-Agent": "Mozilla/5.0 (risk-cycle personal dashboard)"}
@@ -23,8 +25,14 @@ except Exception as ex:
 # 2) Shiller 최신 파일
 try:
     html = get("https://www.shillerdata.com/").text
-    urls = [u.replace("&amp;", "&") for u in re.findall(r'https?://[^"\'\s<>]+ie_data\.xls[^"\'\s<>]*', html)]
-    print("SHILLER urls", len(urls))
+    print("SHILLER html len", len(html), "ie_data count", html.count("ie_data"))
+    for mm in re.finditer(r"ie_data", html):
+        print("SHILLER ctx", repr(html[max(0, mm.start() - 160): mm.end() + 80]))
+        break
+    html = html.replace("\\/", "/").replace("\\u002F", "/")
+    urls = [("https:" + u if u.startswith("//") else u) for u in re.findall(r'(?:https?:)?//[^"\'\s<>]+ie_data\.xls[^"\'\s<>]*', html)]
+    print("SHILLER urls", urls[:2])
+    urls = [u.replace("&amp;", "&") for u in urls]
     raw = pd.read_excel(io.BytesIO(get(urls[0]).content), sheet_name="Data", header=None)
     for k in range(4, 8):
         print("HROW", k, [str(v)[:12] for v in raw.iloc[k].tolist()[:16]])
