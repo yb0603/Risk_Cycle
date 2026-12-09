@@ -245,7 +245,9 @@ def _shiller_urls() -> list[str]:
     urls = []
     try:
         html = requests.get(SHILLER_PAGE, timeout=(10, 30), headers=UA).text
-        urls = [u.replace("&amp;", "&") for u in re.findall(r'https?://[^"\'\s<>]+ie_data\.xls[^"\'\s<>]*', html)]
+        html = html.replace("\\/", "/").replace("\\u002F", "/")   # 스크립트 안에 이스케이프된 주소
+        found = re.findall(r'(?:https?:)?//[^"\'\s<>]+ie_data\.xls[^"\'\s<>]*', html)
+        urls = [("https:" + u if u.startswith("//") else u).replace("&amp;", "&") for u in found]
     except requests.RequestException:
         pass
     return list(dict.fromkeys(urls + SHILLER))
