@@ -93,9 +93,11 @@ def event_rows(p: pd.Series, t_list, eq: pd.Series | None, others: dict[str, tup
     return rows
 
 
-def analyze(p: pd.Series, targets: dict[str, dict]) -> dict:
-    """targets: key -> {"name", "kind", "unit", "series"} (월말 시계열, p 와 같은 달력)."""
+def analyze(p: pd.Series, targets: dict[str, dict], sig_p: pd.Series | None = None) -> dict:
+    """targets: key -> {"name", "kind", "unit", "series"} (월말 시계열, p 와 같은 달력).
+    p = 진자 원점수(단계별 표·시차 상관). sig_p = 꺾임·반등 신호에 쓸 시계열(규칙 재설계 전까지 예전 백분위)."""
     p = p.dropna()
+    sp = p if sig_p is None else sig_p.dropna()
     out = {"targets": [{k: v[k] for k in ("key", "name", "kind", "unit")} for v in targets.values()],
            "horizons": list(HORIZONS), "lags": list(LAGS), "forward": {}, "lagcorr": {},
            "rules": {"top": TOP, "bottom": BOTTOM, "cooldown": COOLDOWN},
@@ -108,9 +110,10 @@ def analyze(p: pd.Series, targets: dict[str, dict]) -> dict:
         out["lagcorr"][key] = lag_corr(pp, x, t["kind"])
     eq = next((v for v in targets.values() if v["kind"] == "ret"), None)
     others = {k: (v["series"], v["kind"]) for k, v in targets.items() if v["kind"] == "chg"}
-    sig = signals(p)
+    sig = signals(sp)
     eqs = None
     if eq is not None:
-        eqs = eq["series"].reindex(pd.date_range(p.index[0], eq["series"].index[-1], freq="ME"))
-    out["events"] = {k: event_rows(p, v, eqs, others, k) for k, v in sig.items()}
+        eqs = eq["series"].reindex(pd.date_range(sp.index[0], eq["series"].index[-1], freq="ME"))
+    out["events"] = {k: event_rows(sp, v, eqs, others, k) for k, v in sig.items()}
+    out["signal_basis"] = "pct" if sig_p is not None else "raw"
     return out

@@ -19,6 +19,7 @@ from riskcycle.sources import FFILL as sources_ffill, ecos, fred, load, monthly,
 
 ROOT = Path(__file__).parent
 START = "1980-01-01"
+LAGS: dict[str, list[str]] = {}   # 지표별로 적용한 발표 시차 (화면 설명용)
 
 
 def collect():
@@ -28,6 +29,7 @@ def collect():
             s = load(ind.fetch)
             raw[ind.key] = s
             last[ind.key] = f"{s.dropna().index[-1]:%Y-%m}"
+            LAGS[ind.key] = s.attrs.get("lags", [])
         except Exception as e:  # 한 지표 실패로 전체를 멈추지 않는다
             failed.append(f"{ind.market} {ind.name}: {redact(str(e))}")
     # 미래 날짜(전망치 등)가 섞이지 않도록 이번 달까지만 사용
@@ -141,7 +143,7 @@ def indicator_rows(raw, temps, market, group, last):
                      "temp": None if t.empty else round(float(t.iloc[-1])), "score": i.score,
                      "why": i.why, "source": i.source, "status": i.status, "hot": i.hot,
                      # 상세 보기 그래프용: series.dates 와 같은 길이
-                     "formula": formula(i.fetch), "calc": temp_calc(raw[i.key], i.hot) if i.score else None,
+                     "formula": formula(i.fetch), "lags": LAGS.get(i.key, []), "calc": temp_calc(raw[i.key], i.hot) if i.score else None,
                      "hist": {"value": r(raw[i.key], 3), "temp": r(temps[i.key], 0) if i.key in temps else []}})
     return rows
 
@@ -288,8 +290,11 @@ def main():
             continue
         res = engine.build_market(m, raw, REGISTRY)
         pend = res["pendulum"]
-        p_last, p_date = last_val(pend["pct"])
+        # 2026-12-07: 진자는 원점수로 판단한다. 백분위(pct)는 참고로만 남긴다.
+        p_last, p_date = last_val(pend["raw"])
         stage, posture = engine.stage_of(p_last if p_last is not None else np.nan)
+        fam_last = {k: last_val(v)[0] for k, v in pend["families"].items()}
+        pcheck = engine.posture_check(stage, fam_last)
         # 대표 스프레드 (백테스트 기준)
         rep = (raw["us_aaa"] + raw["us_baa_aaa"]) if m == "US" and "us_aaa" in raw and "us_baa_aaa" in raw \
             else raw.get("kr_aa")
@@ -300,21 +305,25 @@ def main():
         aux = res["aux"]
         tt = timing_targets(m, raw, idx_series, rep, is_demo, common_js["failed"])
         common_js["markets"][m] = {
-            "pendulum": {"date": p_date, "pct": p_last, "stage": stage, "posture": posture,
-                         "raw": last_val(pend["raw"])[0], "parts": pend["parts"],
+            "pendulum": {"date": p_date, "score": p_last, "pct": last_val(pend["pct"])[0], "stage": stage,
+                         "posture": posture if pcheck["ok"] else "행동 보류 (지표 가족 의견이 갈림)",
+                         "posture_rule": posture, "families": fam_last, "family_check": pcheck,
+                         "stages": [[c, n] for c, n, _ in engine.STAGES],
+                         "raw": p_last, "parts": pend["parts"],
                          "parts_latest": {g: last_val(res[g]["own"])[0] for g in pend["parts"]},
                          "calc": pend_calc(res, pend)},
-            "series": {"dates": dates, "pendulum": r(pend["pct"]), "pendulum_raw": r(pend["raw"]),
+            "series": {"dates": dates, "pendulum": r(pend["raw"]), "pendulum_pct": r(pend["pct"]), "pendulum_raw": r(pend["raw"]),
+                       "families": {k: r(v) for k, v in pend["families"].items()},
                        "common": r(cm["own"]) if cm else [], "credit_own": r(cr["own"]) if cr else [],
                        "equity_own": r(res["equity"]["own"]) if "equity" in res else []},
             "common_blocks": {BLOCKS["common"][b]: last_val(cm["blocks"][b])[0] for b in cm["blocks"]} if cm else {},
             "indicators": indicator_rows(raw, res["temps"], m, "common", last),
-            "marks": engine.marks_check(pend["pct"], {"credit": cr["own"] if cr else None, "fuel": aux["fuel"]}) if m == "US" else [],
+            "marks": engine.marks_check(pend["raw"], {"credit": cr["own"] if cr else None, "fuel": aux["fuel"]}) if m == "US" else [],
             "aux": overheat_js(m, aux),
-            "forward": engine.forward_by_stage(pend["pct"], rep) if rep is not None else [],
+            "forward": engine.forward_by_stage(pend["raw"], rep) if rep is not None else [],
             "forward_name": rep_name,
             "indices": idx_rows.get(m, []),
-            "timing": timing.analyze(pend["pct"], tt),
+            "timing": timing.analyze(pend["raw"], tt, sig_p=pend["pct"]),
         }
         if cr:
             page_pct = engine.expanding_pct(cr["page"], min_n=36)
@@ -324,7 +333,7 @@ def main():
                          "fuel": last_val(aux["fuel"])[0], "overheat": last_val(aux["score"])[0],
                          "overheat_level": engine.overheat_level(np.nan if last_val(aux["score"])[0] is None else last_val(aux["score"])[0]),
                          "pct": last_val(page_pct)[0],
-                         "stage": engine.stage_of(np.nan if last_val(page_pct)[0] is None else last_val(page_pct)[0])[0],
+                         "stage": engine.stage_of(np.nan if last_val(cr["page"])[0] is None else last_val(cr["page"])[0])[0],
                          "cycle": cyc.iloc[-1] if len(cyc) else "", "date": last_val(cr["page"])[1]},
                 "blocks": {BLOCKS["credit"][b]: last_val(cr["blocks"][b])[0] for b in cr["blocks"]},
                 "series": {"dates": dates, "page": r(cr["page"]), "page_pct": r(page_pct), "own": r(cr["own"]),
@@ -341,7 +350,7 @@ def main():
             equity_js["markets"][m] = {
                 "page": {"latest": last_val(eqg["page"])[0], "own": last_val(eqg["own"])[0],
                          "fuel": last_val(aux["fuel"])[0], "pct": last_val(page_pct)[0],
-                         "stage": engine.stage_of(np.nan if last_val(page_pct)[0] is None else last_val(page_pct)[0])[0],
+                         "stage": engine.stage_of(np.nan if last_val(eqg["page"])[0] is None else last_val(eqg["page"])[0])[0],
                          "date": last_val(eqg["page"])[1], "overheat": common_js["markets"][m]["aux"]["score"],
                          "overheat_level": common_js["markets"][m]["aux"]["level"]},
                 "blocks": {BLOCKS["equity"][b]: last_val(eqg["blocks"][b])[0] for b in eqg["blocks"]},
@@ -368,7 +377,8 @@ def main():
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, js in [("common", common_js), ("credit", credit_js), ("equity", equity_js)]:
         (out_dir / f"{name}.json").write_text(json.dumps(js, ensure_ascii=False, separators=(",", ":")))
-    summary = {m: (v["pendulum"]["stage"], v["pendulum"]["pct"]) for m, v in common_js["markets"].items()}
+    summary = {m: (v["pendulum"]["stage"], v["pendulum"]["score"], v["pendulum"]["posture"], v["pendulum"]["families"])
+               for m, v in common_js["markets"].items()}
     print("pendulum:", summary)
     failed = common_js["failed"]
     print("failed:", len(failed))

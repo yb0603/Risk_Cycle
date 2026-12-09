@@ -22,6 +22,38 @@ ECOS = "https://ecos.bok.or.kr/api/StatisticSearch/{key}/json/kr/1/100000/{table
 BIS = "https://stats.bis.org/api/v2/data/dataflow/BIS/WS_TC/2.0/Q.{cty}.N.A.M.770.A?format=csv"
 FFILL = 3  # 서로 다른 주기의 시계열을 맞출 때만 쓰는 짧은 채움. 발표 지연 반영은 build.collect 에서 지표별 stale 로
 
+# 발표 시차(2026-12-07, 심층 검증 P0). 원자료의 날짜는 '기준 기간'인데, 그 값을 실제로 알 수 있는 것은 발표 뒤다.
+# 과거 계산에 미래 정보가 섞이지 않도록 날짜를 '처음 발표된 달'로 민다. 값은 개정된 최종치라 그 차이는 남는다.
+#   FRED 월간 자료는 날짜가 그 달 1일 → 다음 달에 발표되므로 +1개월
+#   FRED 분기 자료는 날짜가 분기 첫날(1분기 = 1월 1일) → 아래 표의 개월 수만큼 (없으면 +3)
+FRED_QLAG = {
+    "GDP": 3,                 # 속보치: 분기 끝 약 1개월 뒤 (1월 1일 + 3 = 4월)
+    "NCBEILQ027S": 5,         # Z.1: 분기 끝 약 10주 뒤 (1월 1일 + 5 = 6월)
+    "BOGZ1FL663067003Q": 5,   # Z.1
+    "BCNSDODNS": 5,           # Z.1
+    "CORBLACBS": 4,           # 은행 상각률: 분기 끝 약 2개월 뒤
+    "DRTSCILM": 1,            # SLOOS: 분기 첫 달 조사, 다음 달 발표
+}
+#   ECOS: 월간은 +1, 분기는 날짜가 분기 말이라 표에 있는 것만. 표 = 통계표 코드 → 개월
+ECOS_LAG = {
+    "161Y005": 2,   # M2: 다음다음 달 중순 발표
+    "901Y014": 0,   # 증시 주요지표(월말 값, 바로 알 수 있음)
+    "901Y056": 0,   # 신용융자 잔고(월말 값)
+    "511Y003": 0,   # 기대인플레이션: 그 달 조사·발표
+    "200Y107": 3,   # 명목 GDP: 잠정치 기준 분기 끝 약 2개월 뒤 (3월 말 + 3 = 6월 말)
+}
+BIS_LAG = 6         # BIS 신용 통계: 분기 끝 약 5~6개월 뒤 공표
+_LAGLOG: list[str] = []
+
+
+def _shift(s: pd.Series, months: int, label: str) -> pd.Series:
+    if months <= 0:
+        return s
+    _LAGLOG.append(f"{label} +{months}개월")
+    out = s.copy()
+    out.index = out.index + pd.DateOffset(months=months)
+    return out
+
 
 def redact(msg: str) -> str:
     key = os.environ.get("ECOS_API_KEY")
@@ -66,7 +98,13 @@ def _get(url: str, name: str, headers: dict | None = None) -> str:
 # ---------------------------------------------------------------- FRED
 def _fred_raw(sid: str) -> pd.Series:
     df = pd.read_csv(io.StringIO(_get(FRED.format(sid=sid), f"fred_{sid}.csv")), na_values=".")
-    return pd.Series(df.iloc[:, 1].astype(float).values, index=pd.to_datetime(df.iloc[:, 0])).dropna()
+    s = pd.Series(df.iloc[:, 1].astype(float).values, index=pd.to_datetime(df.iloc[:, 0])).dropna()
+    gap = s.index.to_series().diff().dt.days.median() if len(s) > 2 else 0
+    if gap >= 80:      # 분기
+        return _shift(s, FRED_QLAG.get(sid, 3), sid)
+    if gap >= 25:      # 월간
+        return _shift(s, 1, sid)
+    return s           # 일·주간: 그날 공표
 
 
 def fred(sid):
@@ -118,6 +156,7 @@ def _ecos_raw(table: str, freq: str, item: str) -> pd.Series:
         idx = pd.to_datetime(t, format=fmt)
     v = pd.to_numeric(pd.Series([r["DATA_VALUE"] for r in rows]), errors="coerce").values
     out = pd.Series(v, index=idx).dropna().sort_index()
+    out = _shift(out, ECOS_LAG.get(table, 1 if freq == "M" else 0), f"ECOS {table}")
     out.attrs["unit"] = (rows[0].get("UNIT_NAME") or "").strip() if rows else ""
     return out
 
@@ -146,7 +185,8 @@ def kr_unemp_chg():
 def bis_credit(cty):
     df = pd.read_csv(io.StringIO(_get(BIS.format(cty=cty), f"bis_tc_{cty}.csv")))
     idx = pd.PeriodIndex(df["TIME_PERIOD"], freq="Q").to_timestamp(how="end").normalize()
-    return monthly(pd.Series(df["OBS_VALUE"].astype(float).values, index=idx).sort_index())
+    s = pd.Series(df["OBS_VALUE"].astype(float).values, index=idx).sort_index()
+    return monthly(_shift(s, BIS_LAG, "BIS"))
 
 
 # ---------------------------------------------------------------- 시장 지수 (참고용, 점수 미반영)
@@ -197,10 +237,26 @@ SHILLER = ["https://img1.wsimg.com/blobby/go/e5e77e0b-59d1-44d9-ab25-4763ac982e5
            "http://www.econ.yale.edu/~shiller/data/ie_data.xls"]
 
 
+SHILLER_PAGE = "https://www.shillerdata.com/"
+
+
+def _shiller_urls() -> list[str]:
+    """shillerdata.com 이 매달 새 주소(버전 번호 포함)로 올리는 ie_data.xls 링크를 찾아 맨 앞에 둔다."""
+    urls = []
+    try:
+        html = requests.get(SHILLER_PAGE, timeout=(10, 30), headers=UA).text
+        html = html.replace("\\/", "/").replace("\\u002F", "/")   # 스크립트 안에 이스케이프된 주소
+        found = re.findall(r'(?:https?:)?//[^"\'\s<>]+ie_data\.xls[^"\'\s<>]*', html)
+        urls = [("https:" + u if u.startswith("//") else u).replace("&amp;", "&") for u in found]
+    except requests.RequestException:
+        pass
+    return list(dict.fromkeys(urls + SHILLER))
+
+
 def _shiller() -> pd.DataFrame:
-    """Shiller ie_data.xls 의 월별 S&P 가격·CPI·CAPE. 두 사본 중 최신 날짜까지 있는 쪽을 쓴다."""
+    """Shiller ie_data.xls 의 월별 S&P 가격·CPI·CAPE. 여러 사본 중 최신 날짜까지 있는 쪽을 쓴다."""
     best = None
-    for k, url in enumerate(SHILLER):
+    for k, url in enumerate(_shiller_urls()):
         try:
             raw = pd.read_excel(io.BytesIO(_get_bytes(url, f"shiller_{k}.xls")), sheet_name="Data", header=None, skiprows=8)
         except Exception:
@@ -306,7 +362,8 @@ def bis_gap(cty: str) -> pd.Series:
     """BIS 민간 비금융부문 신용/GDP 갭(%p, 실제 비율 − HP 추세)."""
     df = pd.read_csv(io.StringIO(_get(BIS_GAP.format(cty=cty), f"bis_gap_{cty}.csv")))
     idx = pd.PeriodIndex(df["TIME_PERIOD"], freq="Q").to_timestamp(how="end").normalize()
-    return monthly(pd.Series(df["OBS_VALUE"].astype(float).values, index=idx).sort_index())
+    s = pd.Series(df["OBS_VALUE"].astype(float).values, index=idx).sort_index()
+    return monthly(_shift(s, BIS_LAG, "BIS"))
 
 
 FUNCS = {f.__name__: f for f in [fred, fred_diff, fred_ratio, fred_pct, fred_chg,
@@ -317,6 +374,8 @@ FUNCS = {f.__name__: f for f in [fred, fred_diff, fred_ratio, fred_pct, fred_chg
 
 def load(fetch: tuple) -> pd.Series:
     name, *args = fetch
+    _LAGLOG.clear()
     s = FUNCS[name](*args)
     s.index = s.index.normalize()
+    s.attrs["lags"] = sorted(set(_LAGLOG))
     return s
